@@ -237,12 +237,16 @@
 <svg class="water-filters" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
   <defs><filter id="water-refraction" x="-2%" y="-3%" width="104%" height="106%" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
     <feFlood flood-color="#808080" result="flat"/>
-    <feImage id="wave-a" width="0" height="0" preserveAspectRatio="none" result="first"/>
+    <feImage id="wave-a-up" width="0" height="0" preserveAspectRatio="none" result="firstUp"/>
+    <feImage id="wave-a-down" width="0" height="0" preserveAspectRatio="none" result="firstDown"/>
+    <feMerge result="first"><feMergeNode in="firstUp"/><feMergeNode in="firstDown"/></feMerge>
     <feComponentTransfer in="first" result="firstFaded"><feFuncA type="linear" slope="0"/></feComponentTransfer>
-    <feImage id="wave-b" width="0" height="0" preserveAspectRatio="none" result="second"/>
+    <feImage id="wave-b-up" width="0" height="0" preserveAspectRatio="none" result="secondUp"/>
+    <feImage id="wave-b-down" width="0" height="0" preserveAspectRatio="none" result="secondDown"/>
+    <feMerge result="second"><feMergeNode in="secondUp"/><feMergeNode in="secondDown"/></feMerge>
     <feComponentTransfer in="second" result="secondFaded"><feFuncA type="linear" slope="0"/></feComponentTransfer>
     <feMerge result="normals"><feMergeNode in="flat"/><feMergeNode in="firstFaded"/><feMergeNode in="secondFaded"/></feMerge>
-    <feDisplacementMap in="SourceGraphic" in2="normals" scale="17" xChannelSelector="R" yChannelSelector="G" result="bent"/>
+    <feDisplacementMap in="SourceGraphic" in2="normals" scale="10" xChannelSelector="R" yChannelSelector="G" result="bent"/>
     <feColorMatrix in="normals" type="matrix" values="0 0 0 0 .15  0 0 0 0 .09  0 0 0 0 .28  0 0 -1.6 0 .80" result="shade"/>
     <feBlend in="bent" in2="shade" mode="multiply" result="trough"/>
     <feColorMatrix in="normals" type="matrix" values=".65 0 0 0 .30  -.55 0 0 0 1.10  0 0 0 0 1  0 0 1.9 0 -.955" result="glint"/>
@@ -491,53 +495,55 @@ function installWater(){
 
   const allowed=()=>finePointer.matches&&!motion.matches&&!paused&&!document.hidden;
   const lifetime=2400;
-  const slots=['wave-a','wave-b'].map(id=>{
-    const image=document.getElementById(id);
-    return {image,alpha:image.nextElementSibling.querySelector('feFuncA'),wave:null};
-  });
+  const slots=['wave-a','wave-b'].map(id=>({
+    up:document.getElementById(id+'-up'),down:document.getElementById(id+'-down'),
+    alpha:document.querySelector('#water-refraction feComponentTransfer[in="'+(id==='wave-a'?'first':'second')+'"] feFuncA'),
+    wave:null
+  }));
   let frame=0,lastWave=null;
 
-  // Prepare the displacement and lighting profiles once. Only SVG bounds and opacity
-  // change in flight, so starting a distant wave cannot resample the existing one.
+  // A cross-section of wind-driven water: long open crests with shorter ripples
+  // in their wake. Red/green bend the image; blue carries signed reflected light.
   function prepareProfiles(){
-    if(!waterSupported||!finePointer.matches||motion.matches)return;
-    for(const [index,slot] of slots.entries()){
-      if(slot.image.hasAttribute('href'))continue;
-      const map=document.createElement('canvas'),size=224;
-      map.width=map.height=size;
-      const ctx=map.getContext('2d');
-      if(!ctx)return;
-      const pixels=ctx.createImageData(size,size),data=pixels.data;
-      for(let y=0;y<size;y++)for(let x=0;x<size;x++){
-        const rx=x+.5-size/2,ry=y+.5-size/2,r=Math.hypot(rx,ry);
-        if(r<42||r>107)continue;
-        const nx=rx/r,ny=ry/r,along=index?ny:nx,across=index?-nx:ny;
-        const lobe=along*along-across*across,twist=across*(3-4*across*across);
-        const q=(r-80*(1+.075*lobe+.038*twist))/5.0;
-        if(q< -5||q>3)continue;
-        const wake=q+2.25+.32*twist;
-        const slope=-q*Math.exp(-.5*q*q)+.55*wake*Math.exp(-.76*wake*wake);
-        const sun=-.58*nx-.81*ny;
-        const facets=.70+.30*Math.cos(8*along+4*twist);
-        const key=(.14+.86*Math.max(0,sun)**1.6)*facets;
-        const glint=116*key*Math.exp(-3.2*(q+.28)**2);
-        const caustic=63*(.20+.80*Math.max(0,-sun))*facets*Math.exp(-2.2*wake*wake);
-        const shadow=64*(.45+.55*Math.abs(sun))*Math.exp(-1.3*(q-.87)**2);
-        const k=4*(y*size+x);
-        data[k]=128+172*slope*nx;data[k+1]=128+172*slope*ny;
-        data[k+2]=128+glint+caustic-shadow;
-        // Only the crest and its wake cover the other wave where paths cross.
-        data[k+3]=255*Math.min(1,Math.max(0,5+q),Math.max(0,3-q));
+    if(!waterSupported||!finePointer.matches||motion.matches||slots[0].up.hasAttribute('href'))return;
+    const map=document.createElement('canvas'),width=640,height=144;
+    map.width=width;map.height=height;
+    const ctx=map.getContext('2d');
+    if(!ctx)return;
+    const down=ctx.createImageData(width,height),up=ctx.createImageData(width,height);
+    for(let x=0;x<width;x++){
+      const u=x/width;
+      const bend=13*Math.sin(10*u)+5*Math.sin(23*u+.6)+12*(u-.5);
+      const tilt=(130*Math.cos(10*u)+115*Math.cos(23*u+.6)+12)/width;
+      const wakeOffset=19+6*Math.sin(12*u+1);
+      const facet=(.5+.5*Math.sin(17*u+1.6*Math.sin(19*u)))**3;
+      for(let y=0;y<height;y++){
+        const s=y-height/2-bend;
+        const crest=s/7.5,wake=(s+wakeOffset)/9,tail=(s+1.85*wakeOffset)/7;
+        const slope=crest*Math.exp(-.5*crest*crest)-.66*wake*Math.exp(-.5*wake*wake)+.26*tail*Math.exp(-.5*tail*tail);
+        const sheen=(2+35*facet)*Math.exp(-((crest+.44)**2)*7)
+          +(1+10*(1-facet))*Math.exp(-((tail-.15)**2)*3);
+        const shade=18*Math.exp(-((wake-.45)**2)*1.5);
+        // Keep spaces between crests transparent when independent waves cross.
+        const alpha=Math.min(1,Math.abs(slope)*5+Math.abs(sheen-shade)/12);
+        const k=(y*width+x)*4,j=((height-1-y)*width+x)*4;
+        down.data[k]=up.data[j]=128-122*tilt*slope;
+        down.data[k+1]=128+148*slope;up.data[j+1]=128-148*slope;
+        down.data[k+2]=up.data[j+2]=128+sheen-shade;
+        down.data[k+3]=up.data[j+3]=255*alpha;
       }
+    }
+    for(const [key,pixels] of [['up',up],['down',down]]){
       ctx.putImageData(pixels,0,0);
-      slot.image.setAttribute('href',map.toDataURL());
+      const texture=map.toDataURL();
+      for(const slot of slots)slot[key].setAttribute('href',texture);
     }
   }
   prepareProfiles();
 
   function retire(slot){
     slot.wave=null;slot.alpha.setAttribute('slope','0');
-    slot.image.setAttribute('width','0');slot.image.setAttribute('height','0');
+    slot.up.setAttribute('width','0');slot.down.setAttribute('width','0');
   }
   function stop(){
     cancelAnimationFrame(frame);frame=0;lastWave=null;
@@ -553,8 +559,15 @@ function installWater(){
     if(lastWave&&now-lastWave.born<lifetime&&
       (now-lastWave.born<780||Math.hypot(x-lastWave.x,y-lastWave.y)<70))return;
     const slot=slots.find(s=>!s.wave||now-s.wave.born>=lifetime);
-    if(!slot||!slot.image.hasAttribute('href'))return;
-    slot.wave={x,y,born:now};
+    if(!slot||!slot.up.hasAttribute('href'))return;
+    const band=Math.max(110,Math.min(205,box.height*.27));
+    slot.wave={x,y,born:now,band,travel:Math.max(y,box.height-y)+band*.5};
+    for(const front of [slot.up,slot.down]){
+      const shift=front===slot.up ? .065 : .15;
+      front.setAttribute('x',-shift*box.width-.45*x);
+      front.setAttribute('width',1.65*box.width);
+      front.setAttribute('height',band);
+    }
     lastWave=slot.wave;
     region.classList.add('water-active');
   }
@@ -562,14 +575,14 @@ function installWater(){
     let active=false;
     for(const slot of slots){
       if(!slot.wave)continue;
-      const {x,y,born}=slot.wave,age=Math.max(0,(now-born)/lifetime);
+      const {y,born,band,travel}=slot.wave,age=Math.max(0,(now-born)/lifetime);
       if(age>=1){retire(slot);continue}
       active=true;
-      const radius=7+95*(1-(1-age)**1.5);
-      const side=radius*224/80;
-      slot.image.setAttribute('x',x-side/2);slot.image.setAttribute('y',y-side/2);
-      slot.image.setAttribute('width',side);slot.image.setAttribute('height',side);
-      slot.alpha.setAttribute('slope',Math.min(1,age*18)*(1-age)**1.2);
+      const distance=travel*age;
+      slot.up.setAttribute('y',y-band/2-distance);
+      slot.down.setAttribute('y',y-band/2+distance);
+      const edge=Math.min(1,age/.13,(1-age)/.19);
+      slot.alpha.setAttribute('slope',edge*edge*(3-2*edge)*(1-.32*age));
     }
     if(!active&&lastWave){
       lastWave=null;region.classList.remove('water-active');
