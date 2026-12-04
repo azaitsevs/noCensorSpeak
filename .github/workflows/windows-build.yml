@@ -31,7 +31,17 @@ jobs:
           ./tools/prepare-build.ps1
           "CMAKE=$PWD/tools/cmake-3.31.8-windows-x86_64/bin/cmake.exe" >> $env:GITHUB_ENV
       - name: Run workspace tests
+        env:
+          # Keep native Windows device and UI tests isolated from concurrent test cases.
+          RUST_TEST_THREADS: 1
+          RUST_TEST_NOCAPTURE: 1
         run: ./build.ps1 -Action test -Offline
+      - name: Show Windows crash diagnostics if a native test exits abnormally
+        if: failure()
+        run: |
+          Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=(Get-Date).AddHours(-1)} -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -like '*noCensorSpeak*' } | Select-Object -ExpandProperty Message
+          exit 0
       - name: Build Windows x64 executable and checksum
         run: ./build.ps1 -Offline
       - name: Upload executable and SHA-256
