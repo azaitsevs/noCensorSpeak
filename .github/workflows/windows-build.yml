@@ -30,17 +30,28 @@ jobs:
         run: |
           ./tools/prepare-build.ps1
           "CMAKE=$PWD/tools/cmake-3.31.8-windows-x86_64/bin/cmake.exe" >> $env:GITHUB_ENV
+      - name: Start Windows audio services for desktop integration tests
+        run: |
+          Start-Service AudioEndpointBuilder
+          Start-Service Audiosrv
+          Get-Service AudioEndpointBuilder, Audiosrv | Format-Table Name, Status
       - name: Run workspace tests
+        id: tests
         env:
           # Keep native Windows device and UI tests isolated from concurrent test cases.
           RUST_TEST_THREADS: 1
           RUST_TEST_NOCAPTURE: 1
         run: ./build.ps1 -Action test -Offline
       - name: Show Windows crash diagnostics if a native test exits abnormally
-        if: failure()
+        if: failure() && steps.tests.outcome == 'failure'
         run: |
           Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000; StartTime=(Get-Date).AddHours(-1)} -ErrorAction SilentlyContinue |
             Where-Object { $_.Message -like '*noCensorSpeak*' } | Select-Object -ExpandProperty Message
+          $debugger = Get-Command gdb.exe -ErrorAction SilentlyContinue
+          $test = Get-ChildItem target/release/deps/noCensorSpeak-*.exe | Select-Object -First 1
+          if ($debugger -and $test) {
+            & $debugger.Source --batch -ex 'set pagination off' -ex run -ex 'bt 24' --args $test.FullName --test-threads=1
+          }
           exit 0
       - name: Build Windows x64 executable and checksum
         run: ./build.ps1 -Offline
