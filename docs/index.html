@@ -221,13 +221,26 @@
     .screen .globe {position:relative;z-index:1}
     .screen .radio-caption {z-index:2}
     .lens {position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;pointer-events:none;opacity:0}
-    .water-active {filter:url(#water-refraction)}
+    .water-active {filter:var(--surface-filter)}
+    .water-relative {position:relative}
+    .code-rain {position:absolute;inset:0;overflow:hidden;pointer-events:none;user-select:none;z-index:4}
+    .code-stream {position:absolute;display:flex;flex-direction:column;align-items:center;color:#65f09d;
+      font:600 11px/1.05 var(--mono);text-shadow:0 0 4px #154e2c;animation:code-fall var(--fall-time) linear both}
+    .code-stream b {font-weight:inherit}.code-stream b:last-child {color:#b4ffcc;text-shadow:0 0 5px #69fc98}
+    @keyframes code-fall {
+      0% {opacity:0;transform:translate(0,-12px)}
+      15% {opacity:.82}
+      44% {transform:translate(0,8px)}
+      46% {transform:translate(2px,9px)}
+      52% {transform:translate(0,12px);opacity:.7}
+      100% {transform:translate(0,45px);opacity:0}
+    }
     .water-filters {position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
     @media (pointer:fine) and (hover:hover) and (prefers-reduced-motion:no-preference) {
       body {cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 2 6 22 11 15 18 13Z' fill='%2379fff1' stroke='%230d2330' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='m11 16 4 7' stroke='%23e3b9ff' stroke-width='2.5'/%3E%3C/svg%3E") 3 2,auto}
       a,button,summary {cursor:pointer}
     }
-    @media (prefers-reduced-motion:reduce),(hover:none),(pointer:coarse){.water-active{filter:none}}
+    @media (prefers-reduced-motion:reduce),(hover:none),(pointer:coarse){.water-active{filter:none}.code-rain{display:none}}
   </style>
 </head>
 <body>
@@ -440,90 +453,124 @@ document.getElementById('screens').addEventListener('click',event=>{
 const finePointer=matchMedia('(pointer:fine) and (hover:hover)');
 function installWater(){
   if(!CSS.supports('filter','url(#water-refraction)'))return;
-  const field=document.getElementById('wave-field');
-  // Only surface normals and focused light are rasterized. The filter samples the live DOM.
-  const cell=4,w=80,h=54,count=w*h;
-  const map=document.createElement('canvas');map.width=w;map.height=h;
-  const ctx=map.getContext('2d'),pixels=ctx.createImageData(w,h);
-  let height=new Float32Array(count),previous=new Float32Array(count),scratch=new Float32Array(count);
-  let region=null,ox=0,oy=0,mx=0,my=0,px=0,py=0,lastInput=0,lastFrame=0,frame=0,scrollAt=0;
+  const template=document.getElementById('water-refraction');
+  const surfaces=new Map(),lifetime=3800,interval=1000/30;
+  const zones='header,.broadcast,.controls-bar,.deck,.steps,.tour,#network,footer';
+  const alphabet='01アイウエオカキクケコサシスセソタチツテトナニヌネノ<>+';
+  let serial=0,frame=0,lastPaint=0,lastPoint=null;
+  const allowed=()=>finePointer.matches&&!motion.matches&&!paused&&!document.hidden;
+
+  function createSurface(region,bounds){
+    // Each section owns a stationary field for the whole lifetime of its waves.
+    const cell=Math.max(4,Math.sqrt(bounds.width*bounds.height/42000));
+    const w=Math.max(3,Math.ceil(bounds.width/cell)),h=Math.max(3,Math.ceil(bounds.height/cell));
+    const map=document.createElement('canvas');map.width=w;map.height=h;
+    const ctx=map.getContext('2d'),filter=template.cloneNode(true),field=filter.querySelector('feImage');
+    filter.id='water-surface-'+(++serial);field.removeAttribute('id');
+    field.setAttribute('width',bounds.width);field.setAttribute('height',bounds.height);
+    template.parentNode.append(filter);
+    region.style.setProperty('--surface-filter','url(#'+filter.id+')');
+    if(getComputedStyle(region).position==='static')region.classList.add('water-relative');
+    const rain=document.createElement('div');rain.className='code-rain';rain.setAttribute('aria-hidden','true');
+    region.append(rain);
+    const s={region,filter,field,map,ctx,pixels:ctx.createImageData(w,h),w,h,cellX:bounds.width/w,
+      cellY:bounds.height/h,height:new Float32Array(w*h),previous:new Float32Array(w*h),
+      scratch:new Float32Array(w*h),rain,lastTouch:0,lastCode:-Infinity,nextGlyph:0,codeDistance:0};
+    surfaces.set(region,s);return s;
+  }
+  function release(s){
+    s.region.classList.remove('water-active','water-relative');s.region.style.removeProperty('--surface-filter');
+    s.filter.remove();s.rain.remove();surfaces.delete(s.region);
+  }
   function stop(){
-    cancelAnimationFrame(frame);frame=0;lastFrame=0;region?.classList.remove('water-active');region=null;
-    height.fill(0);previous.fill(0);scratch.fill(0);
+    cancelAnimationFrame(frame);frame=0;lastPaint=0;lastPoint=null;
+    for(const s of surfaces.values())release(s);
   }
-  function follow(){
-    const nx=Math.round(mx/cell-w/2),ny=Math.round(my/cell-h/2),dx=nx-ox,dy=ny-oy;
-    if(!dx&&!dy)return;
-    for(const layer of [height,previous]){
-      scratch.fill(0);
-      for(let y=Math.max(0,-dy);y<Math.min(h,h-dy);y++){
-        const left=Math.max(0,-dx),right=Math.min(w,w-dx);
-        if(right>left)scratch.set(layer.subarray((y+dy)*w+left+dx,(y+dy)*w+right+dx),y*w+left);
+  function glyph(){return alphabet[Math.floor(Math.random()*alphabet.length)]}
+  function emitCode(s,x,y,now){
+    s.lastCode=now;s.codeDistance=0;
+    for(let n=0;n<2;n++){
+      const column=document.createElement('span');column.className='code-stream';
+      column.style.left=(x+(n?11:-8)+Math.random()*9)+'px';
+      column.style.top=(y-19+(n?14:0)+Math.random()*8)+'px';
+      column.style.setProperty('--fall-time',(1250+Math.random()*700)+'ms');
+      column.style.animationDelay=(n*135)+'ms';
+      const count=3+Math.floor(Math.random()*4);
+      for(let j=0;j<count;j++){
+        const ch=document.createElement('b');ch.textContent=glyph();ch.style.opacity=String(.16+.84*(j+1)/count);
+        column.append(ch);
       }
-      layer.set(scratch);
+      column.addEventListener('animationend',()=>column.remove(),{once:true});s.rain.append(column);
     }
-    ox=nx;oy=ny;
   }
-  function disturb(x,y,vx,vy,strength){
-    const cx=x/cell-ox,cy=y/cell-oy;
-    for(let j=Math.max(1,Math.floor(cy)-7);j<Math.min(h-1,cy+8);j++){
-      for(let i=Math.max(1,Math.floor(cx)-7);i<Math.min(w-1,cx+8);i++){
+  function disturb(s,x,y,vx,vy,power){
+    const cx=x/s.cellX,cy=y/s.cellY;
+    for(let j=Math.max(1,Math.floor(cy)-6);j<Math.min(s.h-1,cy+7);j++){
+      for(let i=Math.max(1,Math.floor(cx)-6);i<Math.min(s.w-1,cx+7);i++){
         const dx=i-cx,dy=j-cy,along=dx*vx+dy*vy,across=dy*vx-dx*vy;
-        height[j*w+i]+=strength*Math.exp(-along*along*.12-across*across*.23)*(1+.23*across);
+        s.height[j*s.w+i]+=power*Math.exp(-along*along*.19-across*across*.32)*(1+.18*across);
       }
+    }
+  }
+  function paint(s,now,steps){
+    const {w,h}=s;
+    for(let step=0;step<steps;step++){
+      const {height,previous,scratch}=s;
+      for(let j=1;j<h-1;j++)for(let i=1;i<w-1;i++){
+        const k=j*w+i,v=height[k],lap=height[k-1]+height[k+1]+height[k-w]+height[k+w]-4*v;
+        scratch[k]=v+(v-previous[k])*.989+.37*lap;
+      }
+      s.previous=height;s.height=scratch;s.scratch=previous;
+    }
+    const fade=Math.min(1,(lifetime-(now-s.lastTouch))/850),height=s.height,data=s.pixels.data;
+    for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+      const k=j*w+i,inside=i>0&&i<w-1&&j>0&&j<h-1;
+      const sx=inside?height[k+1]-height[k-1]:0,sy=inside?height[k+w]-height[k-w]:0;
+      const curve=inside?4*height[k]-height[k-1]-height[k+1]-height[k-w]-height[k+w]:0;
+      const light=Math.max(0,.71*sx-.42*sy+curve*1.6);
+      data[4*k]=128+125*sx/(.7+Math.abs(sx))*fade;data[4*k+1]=128+125*sy/(.7+Math.abs(sy))*fade;
+      data[4*k+2]=Math.min(74,light*20+light*light*32)*fade;data[4*k+3]=255;
+    }
+    s.ctx.putImageData(s.pixels,0,0);s.field.setAttribute('href',s.map.toDataURL());s.region.classList.add('water-active');
+    if(s.rain.lastElementChild&&now>=s.nextGlyph){
+      s.rain.lastElementChild.lastElementChild.textContent=glyph();s.nextGlyph=now+180;
     }
   }
   function render(now){
-    frame=0;if(!region||motion.matches||paused||!finePointer.matches||now-lastInput>1400){stop();return}
-    if(now-lastFrame>=30){
-      lastFrame=now;follow();
-      const dx=mx-px,dy=my-py,travel=Math.hypot(dx,dy);
-      if(travel>.5){
-        const samples=Math.min(8,Math.ceil(travel/8));
-        for(let i=1;i<=samples;i++)disturb(px+dx*i/samples,py+dy*i/samples,dx/travel,dy/travel,Math.min(1.7,travel/9)/Math.sqrt(samples));
-        px=mx;py=my;
+    frame=0;if(!allowed()){stop();return}
+    const elapsed=now-lastPaint;
+    if(elapsed>=interval-1){
+      const steps=lastPaint?Math.max(1,Math.min(5,Math.round(elapsed/16.67))):2;
+      for(const s of surfaces.values()){
+        if(now-s.lastTouch>=lifetime)release(s);else paint(s,now,steps);
       }
-      // Damped two-dimensional wave equation. Consecutive strokes interfere in the same field.
-      for(let step=0;step<2;step++){
-        for(let j=1;j<h-1;j++)for(let i=1;i<w-1;i++){
-          const k=j*w+i,v=height[k],lap=height[k-1]+height[k+1]+height[k-w]+height[k+w]-4*v;
-          scratch[k]=v+(v-previous[k])*.954+.38*lap;
-        }
-        [previous,height,scratch]=[height,scratch,previous];
-      }
-      for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-        const k=j*w+i,inside=i>0&&i<w-1&&j>0&&j<h-1;
-        const sx=inside?height[k+1]-height[k-1]:0,sy=inside?height[k+w]-height[k-w]:0;
-        const curve=inside?4*height[k]-height[k-1]-height[k+1]-height[k-w]-height[k+w]:0;
-        const light=Math.max(0,.71*sx-.42*sy+curve*1.6);
-        const edge=Math.max(0,Math.min(1,(1-((i-w/2)/(w/2))**2-((j-h/2)/(h/2))**2)*2.8));
-        pixels.data[4*k]=128+115*sx/(1+Math.abs(sx))*edge;pixels.data[4*k+1]=128+115*sy/(1+Math.abs(sy))*edge;
-        pixels.data[4*k+2]=Math.min(68,light*light*33)*edge;pixels.data[4*k+3]=255;
-      }
-      const bounds=region.getBoundingClientRect();
-      field.setAttribute('x',ox*cell-bounds.left);field.setAttribute('y',oy*cell-bounds.top);
-      ctx.putImageData(pixels,0,0);field.setAttribute('href',map.toDataURL());region.classList.add('water-active');
+      lastPaint=now;
     }
-    frame=requestAnimationFrame(render);
+    if(surfaces.size)frame=requestAnimationFrame(render);else lastPaint=0;
   }
-  const zones='header,.broadcast,.controls-bar,.deck,.steps,.tour,#network,footer';
   function activate(e){
-    const next=e.target.closest?.(zones);
-    if(!finePointer.matches||motion.matches||paused||document.hidden||e.buttons||!next){stop();return}
-    if(region!==next){stop();region=next}
-    mx=e.clientX;my=e.clientY;lastInput=performance.now();
-    if(!frame){px=mx-5;py=my-2;frame=requestAnimationFrame(render)}
+    const region=e.target.closest?.(zones);
+    if(!allowed()||e.buttons||!region){lastPoint=null;return}
+    const bounds=region.getBoundingClientRect();if(!bounds.width||!bounds.height)return;
+    const now=performance.now(),x=e.clientX-bounds.left,y=e.clientY-bounds.top;
+    const connected=lastPoint?.region===region&&now-lastPoint.time<200;
+    const wheel=e.type==='wheel',dx=connected?x-lastPoint.x:0;
+    const dy=(connected?y-lastPoint.y:0)+(wheel?Math.sign(e.deltaY)*8:0),distance=Math.hypot(dx,dy);
+    if(connected&&distance<2)return;
+    const s=surfaces.get(region)||createSurface(region,bounds);
+    const n=Math.max(1,Math.min(32,Math.ceil(distance/10))),vx=distance?dx/distance:1,vy=distance?dy/distance:0;
+    for(let j=1;j<=n;j++)disturb(s,x-dx*(1-j/n),y-dy*(1-j/n),vx,vy,connected?Math.min(2,distance*.25)/Math.sqrt(n):2);
+    s.codeDistance+=distance;
+    if(now-s.lastCode>185&&(s.codeDistance>=48||!connected))emitCode(s,x,y,now);
+    lastPoint={region,x,y,time:now};s.lastTouch=now;
+    if(!frame)frame=requestAnimationFrame(render);
   }
-  document.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')activate(e);else stop()},{passive:true});
+  document.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')activate(e)},{passive:true});
   document.addEventListener('wheel',e=>{if(!e.ctrlKey)activate(e)},{passive:true});
-  document.addEventListener('scroll',()=>{
-    const delta=scrollY-scrollAt;scrollAt=scrollY;
-    if(frame&&delta&&performance.now()-lastInput<350){
-      py=my+Math.sign(delta)*Math.min(24,Math.abs(delta));lastInput=performance.now();
-    }
-  },{passive:true});
-  document.addEventListener('pointerdown',stop);document.documentElement.addEventListener('pointerleave',stop);
-  window.addEventListener('blur',stop);window.addEventListener('pagehide',stop);
+  // Leaving a section ends the stroke; the simulation keeps integrating its existing waves.
+  document.documentElement.addEventListener('pointerleave',()=>{lastPoint=null});
+  document.addEventListener('pointerdown',()=>{lastPoint=null});
+  window.addEventListener('resize',stop);window.addEventListener('pagehide',stop);
   document.addEventListener('visibilitychange',stop);pauseButton.addEventListener('click',stop);
   motion.addEventListener('change',stop);finePointer.addEventListener('change',stop);
 }
