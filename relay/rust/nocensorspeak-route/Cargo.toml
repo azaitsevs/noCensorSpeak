@@ -1,0 +1,12 @@
+[package]
+name = "nocensorspeak-route"
+version = "0.3.0"
+edition = "2021"
+rust-version = "1.89.0"
+license = "Apache-2.0"
+description = "Autonomous route selection state machine, network-profile validator, allowlist planner, and PV5 draft codec for noCensorSpeak."
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"

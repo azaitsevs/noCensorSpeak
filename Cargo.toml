@@ -1,0 +1,67 @@
+[package]
+name = "noCensorSpeak"
+version = "0.2.9"
+edition = "2021"
+rust-version = "1.89"
+license-file = "LICENSE"
+
+[workspace]
+members = ["relay/rust/nocensorspeak-route"]
+resolver = "2"
+
+[dependencies]
+eframe = { version = "0.31", default-features = false, features = ["default_fonts","glow","x11","wayland"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+nocensorspeak-route = { path = "relay/rust/nocensorspeak-route" }
+toml = "0.8"
+directories = "6"
+cpal = "0.15"
+opus = "=0.3.1"
+audiopus_sys = { version = "=0.2.2", features = ["static"] }
+rtrb = "=0.3.2"
+base64 = "0.22"
+bytes = "1"
+getrandom = "0.2"
+if-addrs = "0.14"
+quinn = { version="0.11",default-features=false,features=["runtime-tokio","rustls-ring"] }
+rcgen = { version="0.13",default-features=false,features=["crypto","ring"] }
+rustls = { version="0.23",default-features=false,features=["ring","std"] }
+sha2 = "0.10"
+socket2 = "0.6"
+subtle = "2"
+tokio = {version="1",features=["rt","net","time","sync","macros","io-util"]}
+zeroize = "1"
+
+[target.'cfg(windows)'.dependencies]
+flate2 = "1"
+raw-window-handle = "0.6.2"
+windows-sys = { version = "0.61", features = [
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Accessibility",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+flate2 = "1"
+sha2 = "0.10"
+winresource = "0.1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 8
+strip = true
+opt-level = "s"
+

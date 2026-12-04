@@ -1,0 +1,211 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nocensorspeak.local/schemas/network-profile.v1.schema.json",
+  "title": "noCensorSpeak Network Profile",
+  "description": "Схема конфигурации запасных маршрутов, таймеров, профиля возможностей и внешних релеев для noCensorSpeak (D6).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "transportPolicy",
+    "dhtBootstrap",
+    "participantRelay",
+    "externalRelays",
+    "relayStartDelayMs",
+    "directTimeoutMs",
+    "relayTimeoutMs",
+    "retryCount",
+    "upgradeIntervalMs",
+    "voiceMaxLatencyMs"
+  ],
+  "properties": {
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Версия схемы конфигурации network-profile.json."
+    },
+    "transportPolicy": {
+      "type": "string",
+      "enum": ["auto", "force-relay", "tcp-only"],
+      "default": "auto",
+      "description": "В клиенте с IPC v2 режим auto предпочитает прямой маршрут и допускает UDP- и TCP/TLS-релеи. Режимы force-relay и tcp-only используют проверяемый TCP/TLS-релей и отключают DHT."
+    },
+    "dhtBootstrap": {
+      "type": "array",
+      "default": [],
+      "description": "Список bootstrap-узлов HyperDHT формата host:port. Пустой массив использует узлы HyperDHT по умолчанию.",
+      "items": {
+        "$ref": "#/$defs/hostPort"
+      }
+    },
+    "participantRelay": {
+      "type": "string",
+      "enum": ["off", "auto", "on"],
+      "default": "off",
+      "description": "Политика использования/предоставления релей-роли участника комнаты (применяется только для последующих входов и переподключений)."
+    },
+    "relayStartDelayMs": {
+      "type": "integer",
+      "minimum": 3000,
+      "maximum": 60000,
+      "default": 3500,
+      "description": "Задержка (мс) до параллельного старта релея при прямой попытке. Жёсткий таймаут 2-3 с недопустим; значение должно быть строго меньше directTimeoutMs."
+    },
+    "directTimeoutMs": {
+      "type": "integer",
+      "minimum": 5000,
+      "maximum": 120000,
+      "default": 18000,
+      "description": "Предел ожидания прямой попытки подключения (мс). Должен быть строго больше relayStartDelayMs."
+    },
+    "relayTimeoutMs": {
+      "type": "integer",
+      "minimum": 3500,
+      "maximum": 60000,
+      "default": 10000,
+      "description": "Предел ожидания одной попытки подключения к кандидату релея (мс)."
+    },
+    "retryCount": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 10,
+      "default": 2,
+      "description": "Число повторных попыток на каждого кандидата релея после первой неудачи."
+    },
+    "upgradeIntervalMs": {
+      "type": "integer",
+      "minimum": 10000,
+      "maximum": 600000,
+      "default": 45000,
+      "description": "Интервал (мс) фоновых попыток возврата с релея на прямой путь."
+    },
+    "voiceMaxLatencyMs": {
+      "type": "integer",
+      "minimum": 40,
+      "maximum": 500,
+      "default": 150,
+      "description": "Максимальный возраст пакета (мс) в очереди приложения TCP/TLS-туннеля до записи в сокет; более старые пакеты отбрасываются."
+    },
+    "probeTimeoutMs": {
+      "type": "integer",
+      "minimum": 1000,
+      "maximum": 15000,
+      "default": 2500,
+      "description": "Опциональный таймаут (мс) быстрой проверки доступности кандидата релея для укладывания в общий бюджет попыток."
+    },
+    "totalConnectBudgetMs": {
+      "type": "integer",
+      "minimum": 10000,
+      "maximum": 120000,
+      "default": 32000,
+      "description": "Опциональный общий бюджет времени установления маршрута (мс), согласованный с таймаутом Rust 36000 мс."
+    },
+    "capabilities": {
+      "$ref": "#/$defs/capabilityProfile",
+      "description": "Опциональный наблюдаемый профиль сетевых возможностей узла. Все поля допускают значение unknown."
+    },
+    "externalRelays": {
+      "type": "array",
+      "default": [],
+      "maxItems": 32,
+      "description": "Список внешних релеев. Необязателен и по умолчанию пуст.",
+      "items": {
+        "$ref": "#/$defs/externalRelay"
+      }
+    }
+  },
+  "$defs": {
+    "hostPort": {
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 261,
+      "pattern": "^(\\[[0-9a-fA-F:]+\\]|[a-zA-Z0-9.-]+):([1-9][0-9]{0,4})$",
+      "description": "Адрес в формате host:port или [ipv6]:port (порт 1..65535 проверяется валидатором)."
+    },
+    "hex32Bytes": {
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{64}$",
+      "description": "32 байта в шестнадцатеричной кодировке (64 hex-символа)."
+    },
+    "capabilityProfile": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "natType": {
+          "type": "string",
+          "enum": ["open", "cone", "symmetric", "blocked", "unknown"],
+          "default": "unknown"
+        },
+        "ipv6": {
+          "type": "string",
+          "enum": ["supported", "unsupported", "unknown"],
+          "default": "unknown"
+        },
+        "udpPortReachable": {
+          "type": "string",
+          "enum": ["reachable", "unreachable", "unknown"],
+          "default": "unknown"
+        },
+        "tcp443Reachable": {
+          "type": "string",
+          "enum": ["reachable", "unreachable", "unknown"],
+          "default": "unknown"
+        }
+      }
+    },
+    "externalRelay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "priority"],
+      "anyOf": [
+        {
+          "required": ["publicKey"],
+          "properties": { "publicKey": { "type": "string" } }
+        },
+        {
+          "required": ["tcpEndpoint"],
+          "properties": { "tcpEndpoint": { "type": "string" } }
+        }
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9._ -]+$",
+          "description": "Несекретное отображаемое имя релея (разрешено для вывода в лог)."
+        },
+        "publicKey": {
+          "oneOf": [{ "$ref": "#/$defs/hex32Bytes" }, { "type": "null" }],
+          "description": "Публичный Ed25519-ключ узла blind-relay в HyperDHT (64 hex-символа). Сам по себе не доказывает доступность узла."
+        },
+        "tcpEndpoint": {
+          "oneOf": [{ "$ref": "#/$defs/hostPort" }, { "type": "null" }],
+          "description": "Адрес TCP/TLS-туннеля релея (обычно host:443)."
+        },
+        "token": {
+          "type": ["string", "null"],
+          "minLength": 0,
+          "maxLength": 512,
+          "description": "Секретный токен авторизации внешнего релея. Никогда не выводится в логи."
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000,
+          "default": 100,
+          "description": "Приоритет кандидата (меньше значение — выше приоритет)."
+        },
+        "tlsPinSha256": {
+          "oneOf": [{ "$ref": "#/$defs/hex32Bytes" }, { "type": "null" }],
+          "description": "Опциональный SHA-256 отпечаток DER-сертификата TLS-сервера релея для self-signed развёртываний и стенда."
+        },
+        "enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Позволяет временно отключить кандидата без удаления из конфига."
+        }
+      }
+    }
+  }
+}

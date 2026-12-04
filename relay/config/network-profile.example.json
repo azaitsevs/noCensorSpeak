@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "transportPolicy": "auto",
+  "dhtBootstrap": [],
+  "participantRelay": "off",
+  "relayStartDelayMs": 3500,
+  "directTimeoutMs": 18000,
+  "relayTimeoutMs": 10000,
+  "retryCount": 2,
+  "upgradeIntervalMs": 45000,
+  "voiceMaxLatencyMs": 150,
+  "capabilities": {
+    "natType": "unknown",
+    "ipv6": "unknown",
+    "udpPortReachable": "unknown",
+    "tcp443Reachable": "unknown"
+  },
+  "externalRelays": []
+}

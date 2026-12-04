@@ -1,0 +1,15 @@
+/target/
+/dist/
+/tools/cmake-*-windows-x86_64/
+/tools/node-win-x64/
+/relay/node_modules/
+/relay/relay-server/relay.json
+/relay/relay-server/certs/
+/relay/relay-server/.env
+network-profile.json
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.key

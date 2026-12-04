@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>noCensorSpeak — Voice rooms for up to 8 people on Windows. Talk with friends and share a game server through one invitation.</title>
+  <meta name="description" content="Create a voice room, send a friend the key, and start talking. The same room can give your friends access to a game server running on your PC." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;500;600;700&family=Outfit:wght@700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ink: #1d1138;
+      --ink-muted: #58447c;
+      --glass: rgba(255, 247, 253, 0.84);
+      --border: #e4ccf0;
+      --cta: linear-gradient(135deg, #6d28d9 0%, #db2777 56%, #f97316 100%);
+      --horizon: linear-gradient(90deg, #7c3aed 0%, #ec4899 52%, #fb923c 82%, #38bdf8 100%);
+      --studio-bg: radial-gradient(circle at 12% 8%, rgba(251, 146, 60, 0.24) 0%, transparent 42%), radial-gradient(circle at 86% 14%, rgba(56, 189, 248, 0.24) 0%, transparent 44%), radial-gradient(circle at 52% 92%, rgba(236, 72, 153, 0.22) 0%, transparent 50%), linear-gradient(150deg, #faf1ff 0%, #fdecf4 48%, #edf5ff 100%);
+      --cyber-bg: #0f0a1a;
+      --cyber-accent: #7c3aed;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Manrope', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+      color: var(--ink);
+      background-image: var(--studio-bg);
+      background-attachment: fixed;
+      line-height: 1.6;
+    }
+    .horizon-bar { height: 3px; width: 100%; background-image: var(--horizon); }
+    header {
+      position: sticky; top: 0; z-index: 20;
+      backdrop-filter: blur(16px);
+      background: rgba(255, 255, 255, 0.78);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-wrap {
+      max-width: 1180px; margin: 0 auto; height: 64px; padding: 0 24px;
+      display: flex; align-items: center; justify-content: space-between; gap: 24px;
+    }
+    .brand {
+      display: inline-flex; align-items: center; gap: 10px; text-decoration: none;
+      font-family: 'Outfit', sans-serif; font-size: 20px; font-weight: 800;
+      background-image: var(--cta); -webkit-background-clip: text; color: transparent;
+      white-space: nowrap;
+    }
+    .brand img { width: 32px; height: 32px; border-radius: 50%; }
+    nav { display: flex; gap: 22px; }
+    nav a {
+      color: var(--ink-muted); text-decoration: none; font-size: 14px; font-weight: 600;
+      white-space: nowrap;
+    }
+    nav a:hover { color: var(--ink); }
+    .btn-cta {
+      display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px;
+      border-radius: 10px; background-image: var(--cta); color: #fff;
+      font-size: 14px; font-weight: 700; text-decoration: none; white-space: nowrap;
+      box-shadow: 0 8px 22px -8px rgba(124, 58, 237, 0.55);
+    }
+    .btn-secondary {
+      display: inline-flex; align-items: center; gap: 8px; padding: 10px 18px;
+      border-radius: 10px; border: 1px solid rgba(255,255,255,0.28); background: rgba(255,255,255,0.12);
+      color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; white-space: nowrap;
+    }
+    main { max-width: 1180px; margin: 0 auto; padding: 36px 24px 64px; display: grid; gap: 48px; }
+    .hero {
+      position: relative; border-radius: 24px; overflow: hidden;
+      background: #120526; border: 1px solid rgba(125,211,252,0.35);
+      min-height: 410px; display: flex; align-items: center;
+      box-shadow: 0 26px 60px -28px rgba(124, 58, 237, 0.4);
+    }
+    .hero-bg {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; object-position: center center;
+      transform: translate(-4.1%, 7.5%) scale(1.26);
+      transform-origin: center center;
+    }
+    .hero-scrim {
+      position: absolute; inset: 0;
+      background: linear-gradient(90deg, rgba(18,5,38,0) 0%, rgba(21,7,44,0) 38.2%, rgba(21,7,44,0) 53%);
+    }
+    .hero-content {
+      position: relative; z-index: 2; max-width: 54%; padding: 40px; color: #f4f1ff;
+    }
+    .kicker {
+      font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 700;
+      color: #ffe37d; letter-spacing: 0.08em; text-transform: uppercase;
+    }
+    h1 {
+      font-family: 'Outfit', sans-serif; font-size: clamp(34px, 4.5vw, 52px);
+      font-weight: 800; line-height: 1.05; margin: 10px 0 14px; color: #fff;
+    }
+    .hero-content p { font-size: 15px; color: rgba(244,241,255,0.92); margin-bottom: 22px; }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+    h2 {
+      font-family: 'Outfit', sans-serif; font-size: 28px; font-weight: 800;
+      margin-bottom: 18px; color: var(--ink);
+    }
+    .about-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; margin-top: 14px; }
+    .story-stack { display: grid; gap: 22px; }
+    .story-row {
+      display: grid; grid-template-columns: minmax(280px, 5fr) minmax(320px, 7fr);
+      gap: 24px; align-items: center;
+      background: var(--glass); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 20px; padding: 24px;
+    }
+    .story-row--reverse .story-copy { order: 2; }
+    .story-row--reverse .story-media { order: 1; }
+    .story-media, .inline-shot {
+      overflow: hidden; border-radius: 14px; border: 1px solid rgba(124, 58, 237, 0.42);
+      background: #0f0a1a;
+    }
+    .story-media--portrait { max-width: 360px; margin: 0 auto; }
+    .inline-shot { max-width: 820px; margin: 0 auto 20px; }
+    .story-media img, .inline-shot img { display: block; width: 100%; height: auto; }
+    .card {
+      background: var(--glass); backdrop-filter: blur(12px);
+      border: 1px solid var(--border); border-radius: 18px; padding: 22px;
+    }
+    .card-index {
+      font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 700;
+      color: var(--cyber-accent); margin-bottom: 6px;
+    }
+    .card h3, .story-copy h3 { font-family: 'Outfit', sans-serif; font-size: 21px; margin-bottom: 10px; }
+    .card p, .story-copy p { font-size: 14px; color: var(--ink-muted); margin-bottom: 12px; }
+    .card ul, .story-copy ul { padding-left: 18px; font-size: 13.5px; color: var(--ink); display: grid; gap: 6px; }
+    .table-wrap {
+      overflow-x: auto; background: rgba(255,255,255,0.88);
+      border: 1px solid var(--border); border-radius: 18px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { padding: 14px 16px; text-align: left; border-bottom: 1px solid var(--border); }
+    th { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: var(--ink-muted); }
+    code { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #6d28d9; }
+    .tag-rec {
+      font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700;
+      color: #d97706; margin-left: 6px;
+    }
+    .faq-item {
+      background: rgba(255,255,255,0.84); border: 1px solid var(--border);
+      border-radius: 14px; padding: 16px 20px; margin-bottom: 10px;
+    }
+    .faq-item summary { font-weight: 700; cursor: pointer; }
+    .faq-item p { margin-top: 10px; font-size: 14px; color: var(--ink-muted); }
+    footer {
+      border-radius: 18px; overflow: hidden; border: 1px solid rgba(125,211,252,0.35);
+      background: var(--cyber-bg);
+    }
+    footer img { display: block; width: 100%; height: auto; }
+    @media (max-width: 860px) {
+      nav { display: none; }
+      .story-row { grid-template-columns: 1fr; }
+      .story-row--reverse .story-copy, .story-row--reverse .story-media { order: initial; }
+      .hero-scrim { background: rgba(15,10,26,0.82); }
+      .hero-content { max-width: 100%; padding: 28px 22px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="horizon-bar"></div>
+  <header>
+    <div class="nav-wrap">
+      <a class="brand" href="#top">
+        <img src="images/icon.png" alt="noCensorSpeak" />
+        <span>noCensorSpeak</span>
+      </a>
+      <nav>
+        <a href="#about">Overview</a>
+        <a href="#features">Features & Interface</a>
+        <a href="#license">License</a>
+        <a href="#faq">FAQ</a>
+      </nav>
+      <a class="btn-cta" href="https://github.com/azaitsevs/noCensorSpeak/releases/latest">Download noCensorSpeak.exe</a>
+    </div>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <img class="hero-bg" src="images/hero-banner.png" alt="noCensorSpeak 3D Synthwave Banner" />
+      <div class="hero-scrim"></div>
+      <div class="hero-content">
+        <div class="kicker">WINDOWS X64 · 8 PEOPLE · V0.2.9</div>
+        <h1>noCensorSpeak</h1>
+        <p>Voice rooms for up to 8 people on Windows. Talk with friends and share a game server through one invitation.</p>
+        <div class="hero-actions">
+          <a class="btn-cta" href="https://github.com/azaitsevs/noCensorSpeak/releases/latest">Download noCensorSpeak.exe</a>
+          <a class="btn-secondary" href="https://github.com/azaitsevs/noCensorSpeak">GitHub →</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="about">
+      <h2>Overview</h2>
+      <div class="card">
+        <p>noCensorSpeak 0.2.9 provides voice rooms for small groups on Windows x64 in a single executable (noCensorSpeak.exe). No account is required: one person creates a room and shares an invite key so up to 7 guests (8 people total) can talk over QUIC/TLS 1.3 with Opus audio. If the host runs a compatible game server on their PC, the same room can share access to it without installing a virtual network adapter.</p>
+        <div class="about-grid">
+          <div>
+            <h3>Who It Is For</h3>
+            <ul>
+              <li>Small gaming groups on Windows (up to 8 people) who want instant voice rooms using just a display name and an invite key.</li>
+              <li>Friends joining a game server hosted on one player’s PC via direct IPv4 without installing virtual network adapters.</li>
+              <li>Hosts who want the option to plug in their own compatible self-hosted relay (UDP or TCP/TLS 443 fallback) when direct connections are blocked.</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Why It Stands Out</h3>
+            <ul>
+              <li>Single Windows x64 executable (noCensorSpeak.exe) built with Rust + egui/eframe — zero accounts, with automatic embedded HyperDHT module setup.</li>
+              <li>Opus voice (16–32 kbps) and game traffic encrypted via QUIC/TLS 1.3 between each guest and host with certificate fingerprint verification.</li>
+              <li>Built-in Share a game… tunnel gives each guest their own local IPv4 address for direct connect — no virtual adapter required.</li>
+              <li>11 UI languages, one-click Set up automatically, microphone self-test, per-participant volume (0–200%), and Windows tray support.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="features">
+      <h2>Features & Interface</h2>
+      <div class="story-stack">
+        <article class="story-row">
+          <div class="story-copy">
+            <div class="card-index">MODULE 01</div>
+            <h3>Start a call</h3>
+            <p>Open noCensorSpeak.exe and enter the name you want people in the room to see. Choose Set up automatically if you want the app to pick your microphone and headphones.</p>
+            <ul>
+              <li>Host — Select Create room, then Copy key, and send the invite key privately to your friend.</li>
+              <li>Guest — Paste the key into Invite key and select Join; the app shows live discovery and connection progress, lets you cancel, and can retry on temporary drops.</li>
+              <li>The invite format is chosen automatically for available routes, and hosts are prompted to copy an updated key if the route changes.</li>
+            </ul>
+          </div>
+          <figure class="story-media story-media--portrait">
+            <img src="images/home-en.png" alt="Start screen with a display name field, Create room button, invite key field, and Join button." loading="lazy" />
+          </figure>
+        </article>
+        <article class="story-row story-row--reverse">
+          <div class="story-copy">
+            <div class="card-index">MODULE 02</div>
+            <h3>Inside a room</h3>
+            <p>A room holds eight people, including the host. The participant list shows who created the room, who is speaking, and whose mic or audio is muted. Select someone’s name to adjust how loudly you hear them.</p>
+            <ul>
+              <li>Click any participant to set their volume from 0 to 200% or mute them locally without affecting anyone else.</li>
+              <li>Closing the window keeps the call running in the Windows tray (click the tray icon to restore or quit completely).</li>
+              <li>Choosing Close room ends the call for everyone with a notice and short chime, and immediately invalidates the old invite key.</li>
+            </ul>
+          </div>
+          <figure class="story-media story-media--portrait">
+            <img src="images/room-en.png" alt="Voice room with two of eight places occupied, Alex marked as host, and a muted mic beside Riley." loading="lazy" />
+          </figure>
+        </article>
+        <article class="story-row">
+          <div class="story-copy">
+            <div class="card-index">MODULE 03</div>
+            <h3>Share a game</h3>
+            <p>Start a game server on your PC and find its port. In the voice room, choose Share a game…, enter the port, and select Share game. Each guest chooses Copy address and pastes their own local address into the game’s direct-connect screen.</p>
+            <ul>
+              <li>Each guest receives their own local IPv4 address via Copy address for the game’s direct-connect menu — no virtual network adapter required.</li>
+              <li>Choose Stop sharing game whenever you want to close game access while keeping the voice room running.</li>
+              <li>Works with games accepting a direct IPv4 connection on one TCP/UDP port (LAN broadcast discovery, multiple required ports, and publisher matchmaking are outside this mode).</li>
+            </ul>
+          </div>
+        </article>
+        <article class="story-row story-row--reverse">
+          <div class="story-copy">
+            <div class="card-index">MODULE 04</div>
+            <h3>Set up your audio</h3>
+            <p>Use Settings → Audio to choose your microphone and headphones, adjust their volume (0–200%), or turn on automatic mic gain. Use the microphone test to hear yourself before a call.</p>
+            <ul>
+              <li>Microphone test lets you hear yourself in your selected headphones and inspect signal level while pausing mic transmission to the room.</li>
+              <li>Under advanced settings: switch between voice activation (with threshold) and push-to-talk (A–Z or Space on Windows), toggle background noise suppression, and pick Opus bitrate from 16 to 32 kbps.</li>
+              <li>Reports headset disconnection and automatically clears the warning when the audio stream recovers; Refresh devices updates the list on demand.</li>
+            </ul>
+          </div>
+          <figure class="story-media story-media--portrait">
+            <img src="images/settings-audio-en.png" alt="Audio settings with system-default devices, automatic mic gain, and separate volume sliders." loading="lazy" />
+          </figure>
+        </article>
+        <article class="story-row">
+          <div class="story-copy">
+            <div class="card-index">MODULE 05</div>
+            <h3>Choose your language & multi-window profile</h3>
+            <p>The first launch uses English. Open Settings → Profile → Language to switch immediately. The main window remembers your choice in %APPDATA%\noCensorSpeak\config.toml, while a separate window uses a temporary profile.</p>
+            <ul>
+              <li>11 languages included: English, Simplified Chinese, Hindi, Spanish, Arabic, French, Bengali, Brazilian Portuguese, Indonesian, Urdu, and Russian (left-to-right layout).</li>
+              <li>Launching a second instance lets you open a separate window with a temporary name and audio devices (valid until quit), replace the previous window, or cancel.</li>
+              <li>Profile tab displays version 0.2.9, third-party Licenses viewer, and Restore defaults (preserving your selected language).</li>
+            </ul>
+          </div>
+          <figure class="story-media story-media--portrait">
+            <img src="images/settings-en.png" alt="Profile settings with English selected, a temporary profile notice, and app version 0.2.9." loading="lazy" />
+          </figure>
+        </article>
+      </div>
+    </section>
+
+
+
+    <section id="themes">
+      <h2>Languages, Network & Build from Source</h2>
+      <article class="story-row">
+        <div class="story-copy">
+          <div class="card-index">11 LANGUAGES</div>
+          <h3>11 UI Languages</h3>
+          <p>English · 简体中文 (Simplified Chinese) · हिन्दी (Hindi) · Español · العربية (Arabic) · Français · বাংলা (Bengali) · Português (Brasil) · Bahasa Indonesia · اردو (Urdu) · Русский</p>
+        </div>
+      </article>
+    </section>
+
+    <section id="license">
+      <h2>License</h2>
+      <div class="card">
+        <div class="card-index">Copyright (c) 2026 azaitsevs. All Rights Reserved.</div>
+        <p>Official releases are free for personal, non-commercial use. You may inspect the source for security review and share the official download link.</p>
+        <p>Redistribution, resale, publishing derivative clones and commercial use require prior written permission, subject to the exceptions in the license.</p>
+        <p><a href="https://github.com/azaitsevs/noCensorSpeak/blob/main/LICENSE">Full license</a> · <a href="https://github.com/azaitsevs/noCensorSpeak/blob/main/assets/ThirdPartyNotices.txt">Third-party notices</a></p>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2>Connectivity & Privacy</h2>
+      <details class="faq-item">
+        <summary>Who can see my IP address?</summary>
+        <p>Voice and game traffic are encrypted between each guest and the host (with host certificate fingerprint verification from the invite). On a direct connection, the host and a connected guest can see each other’s IP address. Public discovery nodes can see the addresses of devices that contact them. Share the room key privately.</p>
+      </details>
+      <details class="faq-item">
+        <summary>What if a friend can’t connect?</summary>
+        <p>The app tries available addresses and can use public discovery nodes (HyperDHT) plus optional NAT-PMP/PCP port mapping. Strict CGNAT or UDP filtering can still prevent a direct connection. If the key only works on your local network, try having the other person host or configure a manual UDP port (default 47000) under Network.</p>
+      </details>
+      <details class="faq-item">
+        <summary>Can I run a relay?</summary>
+        <p>A host can configure a compatible external relay and share the route in the PV5 invitation so guests only need the key. TCP/TLS (typically port 443) offers a fallback when UDP is blocked. The relay forwards encrypted traffic and can see endpoint addresses and traffic volume. Running a relay is optional; a hosted relay service is not included (see relay/relay-server/README.md).</p>
+      </details>
+      <p style="margin-top:12px;color:var(--ink-muted);font-size:13px;">Self-hosted relay setup: relay/relay-server/README.md (running a relay is optional; a hosted relay service is not included).</p>
+    </section>
+
+    <footer>
+      <a href="https://github.com/azaitsevs/noCensorSpeak">
+        <img src="images/footer-horizon.png" alt="noCensorSpeak 3D Synthwave Footer" />
+      </a>
+    </footer>
+  </main>
+</body>
+</html>

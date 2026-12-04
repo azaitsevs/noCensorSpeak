@@ -1,0 +1,28 @@
+# Exclude operator secrets, TLS private keys, local configs, and build/portal directories
+# from ALL Docker build contexts!
+relay-server/relay.json
+relay-server/certs/
+relay-server/state/
+**/tcp-ticket-uses.json
+**/tcp-ticket-uses.json.*.tmp
+**/stand-state.json
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+.env
+.env.*
+**/.env
+**/.env.*
+node_modules/
+overlay/node_modules/
+target/
+rust/**/target/
+tests/
+dist/
+.git/
+src/
+lib/
+public/
+.playwright-cli/
+.aistudio/

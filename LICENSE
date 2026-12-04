@@ -1,0 +1,42 @@
+Copyright (c) 2026 azaitsevs. All Rights Reserved.
+
+noCensorSpeak Source-Available License
+
+1. Scope
+These terms cover the original noCensorSpeak code, documentation and artwork
+for which azaitsevs holds the rights, and the corresponding official releases.
+Components with separate licenses remain subject to those licenses. The relay
+modules identified in relay/LICENSE and assets/ThirdPartyNotices.txt, and the
+third-party libraries, fonts and other materials identified in the notices,
+retain their respective terms.
+
+2. Personal use and security review
+You may download, install and run an unmodified official release free of
+charge for your own personal, non-commercial use. You may make the local
+copies reasonably necessary for that use. You may view and inspect the
+published source for security review, including a private local copy for
+that review. You may report your findings and share a link to the official
+release with others.
+
+3. Reserved rights
+Except for the permissions above, the rights granted by the hosting
+platform's terms, or rights provided by applicable law, you must obtain
+prior written permission from azaitsevs to copy, modify, distribute,
+republish, sublicense, resell or commercially use the covered materials.
+This includes distributing binaries, publishing modified builds or
+derivative forks, and operating a clone based on the covered code.
+For a public GitHub repository, the permissions granted under GitHub's
+Terms of Service, including viewing and using its on-platform fork feature,
+continue to apply.
+
+4. Future releases and commercial licensing
+azaitsevs reserves all rights in the covered materials not expressly granted
+here, including the right to sell official releases, offer subscriptions
+and services, and issue commercial or alternative licenses. These terms
+apply to copies released with this license. Earlier grants and the rights
+of third-party copyright holders are unaffected.
+
+5. Warranty
+The software is provided as is, without warranty of any kind. To the
+extent permitted by applicable law, the rightsholder is not liable for
+damages arising out of its use.

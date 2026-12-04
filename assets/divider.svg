@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="22" viewBox="0 0 900 22" role="img" aria-label="Synthwave divider">
+  <defs>
+    <linearGradient id="div-beam" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#7c3266" stop-opacity="0" />
+      <stop offset="22%" stop-color="#38bdf8" stop-opacity="0.85" />
+      <stop offset="50%" stop-color="#ff3d81" stop-opacity="1" />
+      <stop offset="78%" stop-color="#ffe37d" stop-opacity="0.9" />
+      <stop offset="100%" stop-color="#f47c67" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="10" width="900" height="2.2" rx="1.1" fill="url(#div-beam)" />
+  <polygon points="450,3 458,11 450,19 442,11" fill="#ff3d81" />
+  <polygon points="450,6.5 454.5,11 450,15.5 445.5,11" fill="#ffe37d" />
+</svg>

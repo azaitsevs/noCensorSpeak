@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="54" viewBox="0 0 900 54" role="img" aria-label="Features &amp; Interface">
+  <defs>
+    <linearGradient id="sh-bg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#2b1b4d" />
+      <stop offset="54%" stop-color="#7c3266" />
+      <stop offset="100%" stop-color="#f47c67" stop-opacity="0.92" />
+    </linearGradient>
+    <linearGradient id="sh-bar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffe37d" />
+      <stop offset="50%" stop-color="#ff3d81" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+    <linearGradient id="sh-line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.75" />
+      <stop offset="60%" stop-color="#ff3d81" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#ffe37d" stop-opacity="0.9" />
+    </linearGradient>
+  </defs>
+
+  <rect x="0.5" y="1" width="899" height="52" rx="12" fill="url(#sh-bg)" stroke="#38bdf8" stroke-opacity="0.34" stroke-width="1" />
+  <rect x="16" y="13" width="4.5" height="28" rx="2.25" fill="url(#sh-bar)" />
+
+  <text x="36" y="27" dominant-baseline="central" font-family="Outfit, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', Roboto, sans-serif" font-size="21" font-weight="700" letter-spacing="0.35" fill="#ffffff">Features &amp; Interface</text>
+
+  <line x1="324" y1="27" x2="820" y2="27" stroke="url(#sh-line)" stroke-width="1.5" stroke-linecap="round" />
+  <polygon points="834,23 838,27 834,31 830,27" fill="#ffe37d" fill-opacity="0.92" />
+  <text x="876" y="27" text-anchor="end" dominant-baseline="central" font-family="JetBrains Mono, ui-monospace, monospace" font-size="15" font-weight="700" letter-spacing="1.4" fill="#ffffff" fill-opacity="0.92">02</text>
+</svg>

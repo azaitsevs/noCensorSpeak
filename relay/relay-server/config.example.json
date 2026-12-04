@@ -1,0 +1,22 @@
+{
+  "udpEnabled": true,
+  "udpPort": 31001,
+  "tcpEnabled": true,
+  "tcpPort": 443,
+  "tcpHost": "0.0.0.0",
+  "publicEndpoint": "relay.example.com:443",
+  "tlsCertPath": "/certs/fullchain.pem",
+  "tlsKeyPath": "/certs/privkey.pem",
+  "authRequired": true,
+  "authTokens": [
+    "REPLACE_WITH_LONG_RANDOM_TOKEN"
+  ],
+  "maxPairs": 256,
+  "maxRooms": 256,
+  "maxSessionsPerIp": 32,
+  "maxBpsPerSession": 2097152,
+  "voiceMaxLatencyMs": 150,
+  "idleTimeoutMs": 60000,
+  "statsPort": 9101,
+  "statsHost": "127.0.0.1"
+}

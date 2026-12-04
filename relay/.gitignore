@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+/relay-server/relay.json
+/relay-server/certs/
+/relay-server/state/
+tcp-ticket-uses.json
+tcp-ticket-uses.json.*.tmp
+stand-state.json
