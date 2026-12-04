@@ -168,7 +168,8 @@
     .crt-glass::after {animation-duration:6.7s}
     .radio-caption {position:absolute;top:7%;left:50%;max-width:96%;width:max-content;padding:4px 10px 5px 8px;transform:translateX(-50%);background:#100d20ed;border-left:2px solid #74f5ec;color:#ecfeff;font:600 clamp(10px,1vw,13px)/1.4 var(--mono);letter-spacing:.015em;opacity:0}
     .controls-bar {background:#100f18;border-bottom:1px solid #35303e}
-    .scene-controls {min-height:50px;padding:5px 0}
+    .scene-controls {min-height:50px;padding:5px 0;flex-wrap:wrap}
+    .scene-controls .effect-controls {display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-left:auto}
     .scene-controls button {background:transparent;color:#d4cbde;border:1px solid #52465d;font:12px/1.2 var(--mono);border-radius:4px;padding:7px 10px}
     .scene-controls button:hover {border-color:#d6aafb;color:white;background:#2c2135}
     .scene-controls .intro-control {border:0;padding-left:0;color:#a6f4f4}
@@ -227,7 +228,7 @@
     .code-rain canvas {position:absolute;width:10px;height:104px}
     .water-filters {position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
     @media (pointer:fine) and (hover:hover) and (prefers-reduced-motion:no-preference) {
-      body {cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 2 6 22 11 15 18 13Z' fill='%2379fff1' stroke='%230d2330' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='m11 16 4 7' stroke='%23e3b9ff' stroke-width='2.5'/%3E%3C/svg%3E") 3 2,auto}
+      .blur-on body {cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 2 6 22 11 15 18 13Z' fill='%2379fff1' stroke='%230d2330' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='m11 16 4 7' stroke='%23e3b9ff' stroke-width='2.5'/%3E%3C/svg%3E") 3 2,auto}
       a,button,summary {cursor:pointer}
     }
     @media (prefers-reduced-motion:reduce){.broadcast.water-active{filter:none}}
@@ -269,7 +270,11 @@
 </div></section><div class="crt-glass" aria-hidden="true"></div></div>
 <div class="controls-bar"><div class="wrap scene-controls" role="group" aria-label="Simulation controls">
   <button type="button" class="intro-control" id="intro-audio" aria-pressed="false"><span aria-hidden="true">♫</span> <span id="audio-label">Play 30s radio intro</span></button>
-  <div><button type="button" class="display-mode" id="vhs" aria-pressed="true" aria-label="VHS filter">VHS on</button> <button type="button" class="pause" id="pause">Pause demo</button></div>
+  <div class="effect-controls">
+    <button type="button" class="display-mode" id="vhs" aria-pressed="true" aria-label="VHS filter">VHS on</button>
+    <button type="button" class="display-mode" id="blur" aria-pressed="true" aria-label="Blur: cursor effects and water waves" title="Cursor effects and water waves">Blur on</button>
+    <button type="button" class="pause" id="pause">Pause demo</button>
+  </div>
 </div></div>
 <section class="deck" aria-label="Simulated channel monitor"><div class="wrap signal"><div class="signal-head"><h2 id="signal-title">Voice signal</h2><div class="tabs" aria-label="Demo channel" role="group"><button type="button" data-channel="voice" aria-pressed="true">Voice</button><button type="button" data-channel="game" aria-pressed="false">Game</button></div></div><div><div class="scope"><canvas id="scope" role="img" aria-label="Illustrative voice activity during the last eight seconds">Simulated voice activity</canvas></div>
         <div class="axis"><span>−8 s</span><span>−6 s</span><span>−4 s</span><span>−2 s</span><span>Now</span></div></div><div class="event-bank"><div class="events"><span class="label">Session events</span></div><div class="log" id="log"><div class="logrow"><time>00:00</time>Voice room created</div><div class="logrow"><time>00:00</time>Invite key ready</div></div></div></div></section>
@@ -427,6 +432,7 @@ new IntersectionObserver(([entry])=>{signalVisible=entry.isIntersecting;schedule
 let lastMotion=motion.matches;
 function setMotion(){
   lastMotion=motion.matches;
+  updateBlur();
   if(motion.matches){paused=true;vhsEnabled=false;applyFilter();updateDemo();schedule()}
 }
 motion.addEventListener('change',setMotion);
@@ -447,6 +453,24 @@ document.getElementById('screens').addEventListener('click',event=>{
   document.querySelectorAll('[data-screen]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
 });
 const finePointer=matchMedia('(pointer:fine) and (hover:hover)');
+const blurButton=document.getElementById('blur');
+const blurKey='noCensorSpeak.blur';
+let blurPreferred=true;
+try{blurPreferred=localStorage.getItem(blurKey)!=='off'}catch{}
+function updateBlur(){
+  const enabled=blurPreferred&&!motion.matches;
+  document.documentElement.classList.toggle('blur-on',enabled);
+  blurButton.setAttribute('aria-pressed',String(enabled));
+  blurButton.textContent=enabled?'Blur on':'Blur off';
+  blurButton.disabled=motion.matches;
+  blurButton.title=motion.matches?'Disabled by your reduced motion setting':'Cursor effects and water waves';
+}
+blurButton.addEventListener('click',()=>{
+  blurPreferred=!blurPreferred;
+  try{localStorage.setItem(blurKey,blurPreferred?'on':'off')}catch{}
+  updateBlur();
+});
+updateBlur();
 function installWater(){
   const region=document.querySelector('.broadcast');
   const waterSupported=CSS.supports('filter','url(#water-refraction)');
@@ -490,7 +514,7 @@ function installWater(){
     }
   }
 
-  const allowed=()=>!motion.matches&&!paused&&!document.hidden;
+  const allowed=()=>blurPreferred&&!motion.matches&&!paused&&!document.hidden;
   const lifetime=2400;
   const upFront=document.getElementById('wave-a-up'),downFront=document.getElementById('wave-a-down');
   const opacity=document.querySelector('#water-refraction feFuncA');
@@ -604,6 +628,7 @@ function installWater(){
     sync();
     if(!paused&&e.detail&&e.pointerType==='mouse')track(e);
   });
+  blurButton.addEventListener('click',sync);
   motion.addEventListener('change',sync);finePointer.addEventListener('change',clearRain);
 }
 installWater();
@@ -834,7 +859,7 @@ function makeLensRenderer(surface,photo){
 function installLens(){
   const box=document.querySelector('.screen'),surface=box.querySelector('.lens'),panel=box.parentElement;
   let photo,renderer,attempted=false,visible=false,raf=0,last=0,x=0,y=0,tx=0,ty=0;
-  const enabled=()=>visible&&finePointer.matches&&!motion.matches&&!paused&&!document.hidden;
+  const enabled=()=>visible&&blurPreferred&&finePointer.matches&&!motion.matches&&!paused&&!document.hidden;
   function reset(){
     cancelAnimationFrame(raf);raf=0;last=0;x=y=tx=ty=0;
     box.style.removeProperty('--tilt-x');box.style.removeProperty('--tilt-y');
@@ -881,6 +906,7 @@ function installLens(){
   const viewed=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;sync()});viewed.observe(box);
   panel.addEventListener('pointermove',track,{passive:true});panel.addEventListener('pointerleave',()=>target(0,0));
   document.addEventListener('visibilitychange',sync);pauseButton.addEventListener('click',sync);
+  blurButton.addEventListener('click',sync);
   motion.addEventListener('change',sync);finePointer.addEventListener('change',sync);
   surface.addEventListener('webglcontextlost',e=>{e.preventDefault();renderer=null});
   surface.addEventListener('webglcontextrestored',()=>{attempted=false;initialize()});
