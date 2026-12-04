@@ -223,16 +223,7 @@
     .lens {position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;pointer-events:none;opacity:0}
     .broadcast.water-active {filter:url(#water-refraction)}
     body {position:relative}
-    .code-rain {position:absolute;inset:0;overflow:clip;pointer-events:none;user-select:none;z-index:4}
-    .code-stream {position:absolute;display:flex;flex-direction:column;align-items:center;color:#65f09d;
-      font:500 8px/1.1 var(--mono);text-shadow:0 0 2px #154e2c;animation:binary-rain var(--flight) linear both}
-    .code-stream b {font-weight:inherit}.code-stream b:last-child {color:#b4ffcc;text-shadow:0 0 5px #69fc98}
-    @keyframes binary-rain {
-      0% {opacity:0;transform:translate(0,0)}
-      18% {opacity:.75}
-      55% {opacity:.76;transform:translate(0,var(--drop))}
-      100% {opacity:0;transform:translate(var(--end-x),var(--end-y))}
-    }
+    .code-rain {position:fixed;left:0;top:0;width:58px;height:98px;pointer-events:none;user-select:none;z-index:6}
     .water-filters {position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
     @media (pointer:fine) and (hover:hover) and (prefers-reduced-motion:no-preference) {
       body {cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 2 6 22 11 15 18 13Z' fill='%2379fff1' stroke='%230d2330' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='m11 16 4 7' stroke='%23e3b9ff' stroke-width='2.5'/%3E%3C/svg%3E") 3 2,auto}
@@ -452,104 +443,131 @@ const finePointer=matchMedia('(pointer:fine) and (hover:hover)');
 function installWater(){
   const region=document.querySelector('.broadcast'),field=document.getElementById('wave-field');
   const waterSupported=CSS.supports('filter','url(#water-refraction)');
-  const rain=document.createElement('div');rain.className='code-rain';rain.setAttribute('aria-hidden','true');
+  const rain=document.createElement('canvas');
+  rain.className='code-rain';
+  rain.setAttribute('aria-hidden','true');
+  rain.hidden=true;
   document.body.append(rain);
-  const lifetime=2400,interval=1000/30;
-  let surface=null,frame=0,lastPaint=0,lastCode=null;
-  const allowed=()=>finePointer.matches&&!motion.matches&&!paused&&!document.hidden;
+  const ink=rain.getContext('2d'),width=58,height=98,cell=9;
+  const columns=Array.from({length:6},(_,i)=>({
+    speed:[4.6,6.2,5.1,7.3,5.7,4.2][i],
+    phase:[3.1,9.3,.8,6.5,12,4.9][i],
+    tail:[5,7,6,8,7,5][i],
+    bits:Array.from({length:48},()=>Math.random()<.5?'0':'1')
+  }));
+  function sizeRain(){
+    const dpr=Math.min(devicePixelRatio||1,2);
+    rain.width=Math.round(width*dpr);rain.height=Math.round(height*dpr);
+    if(ink)ink.setTransform(rain.width/width,0,0,rain.height/height,0,0);
+  }
+  sizeRain();
+  function drawRain(seconds){
+    ink.clearRect(0,0,width,height);
+    ink.font='bold 9px Consolas, monospace';ink.textAlign='center';
+    for(const [i,column] of columns.entries()){
+      const period=13+column.tail,progress=seconds*column.speed+column.phase;
+      const pass=Math.floor(progress/period),head=progress%period;
+      for(let row=0;row<11;row++){
+        const behind=head-row;
+        if(behind<=-1||behind>=column.tail)continue;
+        const enter=Math.min(1,behind+1),trail=1-Math.max(0,behind)/column.tail;
+        const brightness=enter*trail*trail;
+        const headLight=i===3 ? .95 : .45;
+        const tip=Math.max(0,1-Math.abs(behind))*headLight;
+        ink.fillStyle='rgba('+Math.round(59+157*tip)+','+Math.round(196+57*tip)+','+Math.round(107+101*tip)+','+(brightness*Math.min(1,(11-row)/2))+')';
+        ink.fillText(column.bits[(pass*11+row)%column.bits.length],6+i*9,8+row*cell);
+      }
+    }
+  }
 
+  const allowed=()=>finePointer.matches&&!motion.matches&&!paused&&!document.hidden;
+  const lifetime=2400,waves=[];
+  let surface=null,frame=0,lastPaint=-Infinity;
   function createSurface(bounds){
-    // The landscape owns a stationary field for the whole lifetime of its waves.
-    const cell=Math.max(3,Math.sqrt(bounds.width*bounds.height/72000));
-    const w=Math.max(3,Math.ceil(bounds.width/cell)),h=Math.max(3,Math.ceil(bounds.height/cell));
+    const cellSize=Math.max(2,Math.sqrt(bounds.width*bounds.height/100000));
+    const w=Math.ceil(bounds.width/cellSize),h=Math.ceil(bounds.height/cellSize);
     const map=document.createElement('canvas');map.width=w;map.height=h;
     const ctx=map.getContext('2d');
+    if(!ctx)return null;
+    const pixels=ctx.createImageData(w,h),flat=new Uint8ClampedArray(pixels.data.length);
+    for(let i=0;i<flat.length;i+=4){flat[i]=128;flat[i+1]=128;flat[i+3]=255}
     field.setAttribute('width',bounds.width);field.setAttribute('height',bounds.height);
-    return {map,ctx,pixels:ctx.createImageData(w,h),w,h,cellX:bounds.width/w,
-      cellY:bounds.height/h,height:new Float32Array(w*h),previous:new Float32Array(w*h),
-      scratch:new Float32Array(w*h),lastTouch:0};
+    return {map,ctx,pixels,flat,w,h,dx:bounds.width/w,dy:bounds.height/h};
   }
   function release(){
-    region.classList.remove('water-active');field.removeAttribute('href');surface=null;
+    region.classList.remove('water-active');field.removeAttribute('href');
+    surface=null;waves.length=0;
   }
   function stop(){
-    cancelAnimationFrame(frame);frame=0;lastPaint=0;
-    release();rain.replaceChildren();lastCode=null;
+    cancelAnimationFrame(frame);frame=0;lastPaint=-Infinity;
+    release();rain.hidden=true;
   }
-  function emitCode(e){
-    if(!allowed()||e.buttons||e.pointerType!=='mouse')return;
-    const {pageX:x,pageY:y}=e,now=performance.now();
-    if(lastCode&&(now-lastCode.time<160||Math.hypot(x-lastCode.x,y-lastCode.y)<38))return;
-    lastCode={x,y,time:now};
-    for(let row=0;row<4;row++){
-      const lane=row-1.5,drop=34+Math.random()*15;
-      const column=document.createElement('span');column.className='code-stream';
-      column.style.left=(x+lane*9)+'px';column.style.top=(y+1+Math.random()*5)+'px';
-      column.style.setProperty('--flight',(820+Math.random()*250)+'ms');
-      column.style.setProperty('--drop',drop+'px');
-      column.style.setProperty('--end-x',lane*(12+Math.random()*10)+'px');
-      column.style.setProperty('--end-y',(drop+32+Math.random()*20)+'px');
-      const count=4+Math.floor(Math.random()*4);
-      for(let j=0;j<count;j++){
-        const ch=document.createElement('b');ch.textContent=Math.random()<.5?'0':'1';ch.style.opacity=String(.12+.88*((j+1)/count)**1.5);
-        column.append(ch);
-      }
-      column.addEventListener('animationend',()=>column.remove(),{once:true});rain.append(column);
-    }
+  function disturb(e){
+    if(!waterSupported||!region.contains(e.target))return;
+    const box=region.getBoundingClientRect(),now=performance.now();
+    const x=e.clientX-box.left,y=e.clientY-box.top;
+    if(!box.width||!box.height)return;
+    const last=waves[waves.length-1];
+    if(waves.length>=2||(last&&(now-last.born<780||Math.hypot(x-last.x,y-last.y)<70)))return;
+    surface??=createSurface(box);
+    if(surface)waves.push({x,y,born:now});
   }
-  function disturb(s,x,y,vx,vy,power){
-    const cx=x/s.cellX,cy=y/s.cellY;
-    for(let j=Math.max(1,Math.floor(cy)-6);j<Math.min(s.h-1,cy+7);j++){
-      for(let i=Math.max(1,Math.floor(cx)-6);i<Math.min(s.w-1,cx+7);i++){
-        const dx=i-cx,dy=j-cy,along=dx*vx+dy*vy,across=dy*vx-dx*vy;
-        const radius=along*along*.26+across*across*.47;
-        s.height[j*s.w+i]+=power*(1-radius)*Math.exp(-radius);
+  function paintWater(now){
+    while(waves.length&&now-waves[0].born>=lifetime)waves.shift();
+    if(!waves.length){release();return}
+    const {w,h,dx,dy,pixels,flat,map,ctx}=surface,data=pixels.data;
+    data.set(flat);
+    for(const wave of waves){
+      const age=(now-wave.born)/lifetime;
+      const radius=7+88*(1-(1-age)**1.5),band=2.8+age*1.1;
+      const fade=Math.min(1,age*18)*(1-age)**1.2;
+      const outer=radius+band*3;
+      for(let j=Math.max(0,Math.floor((wave.y-outer)/dy));j<Math.min(h,Math.ceil((wave.y+outer)/dy));j++){
+        for(let i=Math.max(0,Math.floor((wave.x-outer)/dx));i<Math.min(w,Math.ceil((wave.x+outer)/dx));i++){
+          const rx=(i+.5)*dx-wave.x,ry=(j+.5)*dy-wave.y;
+          const r=Math.hypot(rx,ry),q=(r-radius)/band;
+          if(!r||Math.abs(q)>3)continue;
+          const nx=rx/r,ny=ry/r,envelope=Math.exp(-.5*q*q);
+          const slope=-q*envelope*fade,k=4*(j*w+i);
+          data[k]+=163*slope*nx;data[k+1]+=163*slope*ny;
+          // A narrow sunlit face catches light even over a flat part of the landscape.
+          const incident=Math.max(0,-.58*nx-.81*ny);
+          data[k+2]+=Math.round(138*Math.exp(-1.9*(q+.30)**2)*fade*(.10+.90*incident**1.8));
+        }
       }
     }
-  }
-  function paint(s,now,steps){
-    const {w,h}=s;
-    for(let step=0;step<steps;step++){
-      const {height,previous,scratch}=s;
-      for(let j=1;j<h-1;j++)for(let i=1;i<w-1;i++){
-        const k=j*w+i,v=height[k],lap=height[k-1]+height[k+1]+height[k-w]+height[k+w]-4*v;
-        scratch[k]=v+(v-previous[k])*.991+.32*lap;
-      }
-      s.previous=height;s.height=scratch;s.scratch=previous;
-    }
-    const fade=Math.min(1,(lifetime-(now-s.lastTouch))/1250),height=s.height,data=s.pixels.data;
-    for(let j=0;j<h;j++)for(let i=0;i<w;i++){
-      const k=j*w+i,inside=i>0&&i<w-1&&j>0&&j<h-1;
-      const sx=inside?height[k+1]-height[k-1]:0,sy=inside?height[k+w]-height[k-w]:0;
-      const curve=inside?4*height[k]-height[k-1]-height[k+1]-height[k-w]-height[k+w]:0;
-      const crest=Math.max(0,curve-.10)*Math.max(0,.71*sx-.42*sy);
-      data[4*k]=128+125*sx/(.7+Math.abs(sx))*fade;data[4*k+1]=128+125*sy/(.7+Math.abs(sy))*fade;
-      data[4*k+2]=Math.min(28,crest*18)*fade;data[4*k+3]=255;
-    }
-    s.ctx.putImageData(s.pixels,0,0);field.setAttribute('href',s.map.toDataURL());region.classList.add('water-active');
+    ctx.putImageData(pixels,0,0);field.setAttribute('href',map.toDataURL());region.classList.add('water-active');
   }
   function render(now){
     frame=0;if(!allowed()){stop();return}
-    const elapsed=now-lastPaint;
-    if(elapsed>=interval-1){
-      const steps=lastPaint?Math.max(1,Math.min(5,Math.round(elapsed/16.67))):2;
-      if(now-surface.lastTouch>=lifetime)release();else paint(surface,now,steps);
+    if(now-lastPaint>=1000/30-1){
+      if(!rain.hidden)drawRain(now/1000);
+      if(surface)paintWater(now);
       lastPaint=now;
     }
-    if(surface)frame=requestAnimationFrame(render);else lastPaint=0;
+    if(!rain.hidden||surface)frame=requestAnimationFrame(render);
   }
-  function activate(e){
-    if(surface||!waterSupported||!allowed()||e.buttons||!region.contains(e.target))return;
-    const bounds=region.getBoundingClientRect();if(!bounds.width||!bounds.height)return;
-    const now=performance.now(),x=e.clientX-bounds.left,y=e.clientY-bounds.top;
-    surface=createSurface(bounds);
-    disturb(surface,x,y,1,0,2.1);
-    surface.lastTouch=now;
+  function track(e){
+    if(e.pointerType!=='mouse'||e.buttons||!allowed()){rain.hidden=true;return}
+    if(e.clientX>=document.documentElement.clientWidth){rain.hidden=true;return}
+    if(ink){
+      rain.style.transform='translate3d('+Math.round(e.clientX-width/2)+'px,'+Math.round(e.clientY+12)+'px,0)';
+      rain.hidden=false;
+    }
+    disturb(e);
     if(!frame)frame=requestAnimationFrame(render);
   }
-  document.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){emitCode(e);activate(e)}},{passive:true});
-  window.addEventListener('resize',stop);window.addEventListener('pagehide',stop);
-  document.addEventListener('visibilitychange',stop);pauseButton.addEventListener('click',stop);
+  document.addEventListener('pointermove',track,{passive:true});
+  document.addEventListener('pointerover',e=>{if(!e.relatedTarget)track(e)},{passive:true});
+  document.addEventListener('pointerout',e=>{if(!e.relatedTarget)rain.hidden=true});
+  document.addEventListener('pointerdown',()=>{rain.hidden=true},{passive:true});
+  document.addEventListener('pointerup',track,{passive:true});
+  window.addEventListener('blur',stop);window.addEventListener('resize',()=>{stop();sizeRain()});
+  window.addEventListener('pagehide',stop);document.addEventListener('visibilitychange',stop);
+  pauseButton.addEventListener('click',e=>{
+    stop();
+    if(!paused&&e.detail&&e.pointerType==='mouse')track(e);
+  });
   motion.addEventListener('change',stop);finePointer.addEventListener('change',stop);
 }
 installWater();
