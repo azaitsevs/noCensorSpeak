@@ -272,7 +272,8 @@
   <button type="button" class="intro-control" id="intro-audio" aria-pressed="false"><span aria-hidden="true">♫</span> <span id="audio-label">Play 30s radio intro</span></button>
   <div class="effect-controls">
     <button type="button" class="display-mode" id="vhs" aria-pressed="true" aria-label="VHS filter">VHS on</button>
-    <button type="button" class="display-mode" id="blur" aria-pressed="false" aria-label="Blur: reflections and water waves" title="Reflections and water waves">Blur off</button>
+    <button type="button" class="display-mode" id="blur" aria-pressed="false" aria-label="Blur: ambient water waves" title="Water waves across the landscape">Blur off</button>
+    <button type="button" class="display-mode" id="glass" aria-pressed="true" aria-label="Glass: panel tilt and reflections" title="Tilt and reflections on the globe panel">Glass on</button>
     <button type="button" class="display-mode" id="matrix" aria-pressed="true" aria-label="Matrix: digital cursor trail" title="Digital cursor trail">Matrix on</button>
     <button type="button" class="pause" id="pause">Pause demo</button>
   </div>
@@ -476,8 +477,10 @@ function effectPreference(id,name,initial){
   });
   return {button,update,get enabled(){return preferred&&!motion.matches}};
 }
-const blurEffect=effectPreference('blur','Blur',false),matrixEffect=effectPreference('matrix','Matrix',true);
-function updateEffects(){blurEffect.update();matrixEffect.update()}
+const blurEffect=effectPreference('blur','Blur',false);
+const glassEffect=effectPreference('glass','Glass',true);
+const matrixEffect=effectPreference('matrix','Matrix',true);
+function updateEffects(){blurEffect.update();glassEffect.update();matrixEffect.update()}
 updateEffects();
 function installWater(){
   const region=document.querySelector('.broadcast');
@@ -871,15 +874,14 @@ function makeLensRenderer(surface,photo){
 function installLens(){
   const box=document.querySelector('.screen'),surface=box.querySelector('.lens'),panel=box.parentElement;
   let photo,renderer,attempted=false,visible=false,raf=0,last=0,x=0,y=0,tx=0,ty=0;
-  const enabled=()=>visible&&blurEffect.enabled&&finePointer.matches&&!paused&&!document.hidden;
+  const enabled=()=>visible&&glassEffect.enabled&&finePointer.matches&&!paused&&!document.hidden;
   function reset(){
     cancelAnimationFrame(raf);raf=0;last=0;x=y=tx=ty=0;
     box.style.removeProperty('--tilt-x');box.style.removeProperty('--tilt-y');
     surface.style.opacity='0';
-    renderer?.draw(0,0);
   }
   function sizeLens(){
-    if(!blurEffect.enabled||!renderer||!photo?.naturalWidth)return;
+    if(!enabled()||!renderer||!photo?.naturalWidth)return;
     const w=box.clientWidth,h=box.clientHeight,stageRect=stage.getBoundingClientRect(),frame=panel.getBoundingClientRect();
     if(!w||!h)return;
     const scale=Math.max(stage.clientWidth/photo.naturalWidth,stage.clientHeight/photo.naturalHeight);
@@ -910,18 +912,19 @@ function installLens(){
   function target(a,b){tx=a;ty=b;if(enabled()&&!raf)raf=requestAnimationFrame(frame)}
   function track(e){
     if(!enabled()||e.buttons||e.pointerType!=='mouse')return;
+    initialize();
     const b=panel.getBoundingClientRect(),clamp=v=>Math.max(-1,Math.min(1,v));
     target(clamp(2*(e.clientX-b.left)/b.width-1),clamp(1-2*(e.clientY-b.top-box.offsetTop)/box.clientHeight));
   }
-  function sync(){if(enabled())initialize();else reset()}
+  function sync(){if(enabled())sizeLens();else reset()}
   const resized=new ResizeObserver(sizeLens);resized.observe(stage);resized.observe(box);
   const viewed=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;sync()});viewed.observe(box);
   panel.addEventListener('pointermove',track,{passive:true});panel.addEventListener('pointerleave',()=>target(0,0));
   document.addEventListener('visibilitychange',sync);pauseButton.addEventListener('click',sync);
-  blurEffect.button.addEventListener('click',()=>{sync();if(enabled())sizeLens()});
+  glassEffect.button.addEventListener('click',sync);
   motion.addEventListener('change',sync);finePointer.addEventListener('change',sync);
   surface.addEventListener('webglcontextlost',e=>{e.preventDefault();renderer=null});
-  surface.addEventListener('webglcontextrestored',()=>{attempted=false;initialize()});
+  surface.addEventListener('webglcontextrestored',()=>{attempted=false;if(enabled()&&panel.matches(':hover'))initialize()});
   window.addEventListener('pagehide',()=>{reset();renderer?.dispose();renderer=null;attempted=false});
   window.addEventListener('pageshow',sync);
 }
