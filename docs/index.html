@@ -223,7 +223,8 @@
     .lens {position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;pointer-events:none;opacity:0}
     .broadcast.water-active {filter:url(#water-refraction)}
     body {position:relative}
-    .code-rain {position:fixed;left:0;top:0;width:58px;height:98px;pointer-events:none;user-select:none;z-index:6}
+    .code-rain {position:absolute;inset:0;overflow:clip;pointer-events:none;user-select:none;z-index:6}
+    .code-rain canvas {position:absolute;width:10px;height:104px}
     .water-filters {position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
     @media (pointer:fine) and (hover:hover) and (prefers-reduced-motion:no-preference) {
       body {cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 2 6 22 11 15 18 13Z' fill='%2379fff1' stroke='%230d2330' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='m11 16 4 7' stroke='%23e3b9ff' stroke-width='2.5'/%3E%3C/svg%3E") 3 2,auto}
@@ -235,12 +236,14 @@
 <body>
 <svg class="water-filters" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
   <defs><filter id="water-refraction" x="-2%" y="-3%" width="104%" height="106%" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
-    <feFlood flood-color="#808000" result="flat"/>
+    <feFlood flood-color="#808080" result="flat"/>
     <feImage id="wave-field" x="0" y="0" width="320" height="216" preserveAspectRatio="none" result="surface"/>
     <feComposite in="surface" in2="flat" operator="over" result="normals"/>
-    <feDisplacementMap in="SourceGraphic" in2="normals" scale="12" xChannelSelector="R" yChannelSelector="G" result="bent"/>
-    <feColorMatrix in="surface" type="matrix" values="0 0 0 0 .62  0 0 0 0 .92  0 0 0 0 1  0 0 .76 0 0" result="light"/>
-    <feBlend in="bent" in2="light" mode="screen"/>
+    <feDisplacementMap in="SourceGraphic" in2="normals" scale="17" xChannelSelector="R" yChannelSelector="G" result="bent"/>
+    <feColorMatrix in="normals" type="matrix" values="0 0 0 0 .15  0 0 0 0 .09  0 0 0 0 .28  0 0 -1.6 0 .80" result="shade"/>
+    <feBlend in="bent" in2="shade" mode="multiply" result="trough"/>
+    <feColorMatrix in="normals" type="matrix" values=".65 0 0 0 .30  -.55 0 0 0 1.10  0 0 0 0 1  0 0 1.9 0 -.955" result="glint"/>
+    <feBlend in="trough" in2="glint" mode="screen"/>
   </filter></defs>
 </svg>
 <a class="skip" href="#main">Skip to content</a>
@@ -443,39 +446,42 @@ const finePointer=matchMedia('(pointer:fine) and (hover:hover)');
 function installWater(){
   const region=document.querySelector('.broadcast'),field=document.getElementById('wave-field');
   const waterSupported=CSS.supports('filter','url(#water-refraction)');
-  const rain=document.createElement('canvas');
+  const rain=document.createElement('div');
   rain.className='code-rain';
   rain.setAttribute('aria-hidden','true');
-  rain.hidden=true;
   document.body.append(rain);
-  const ink=rain.getContext('2d'),width=58,height=98,cell=9;
-  const columns=Array.from({length:6},(_,i)=>({
-    speed:[4.6,6.2,5.1,7.3,5.7,4.2][i],
-    phase:[3.1,9.3,.8,6.5,12,4.9][i],
-    tail:[5,7,6,8,7,5][i],
-    bits:Array.from({length:48},()=>Math.random()<.5?'0':'1')
-  }));
-  function sizeRain(){
-    const dpr=Math.min(devicePixelRatio||1,2);
-    rain.width=Math.round(width*dpr);rain.height=Math.round(height*dpr);
-    if(ink)ink.setTransform(rain.width/width,0,0,rain.height/height,0,0);
-  }
-  sizeRain();
-  function drawRain(seconds){
-    ink.clearRect(0,0,width,height);
+  const streams=[],lanes=[-1,2,-3,1,-2,3,0];
+  let emitter=null,nextDrop=0,lane=0;
+  function spawnColumn(now){
+    const canvas=document.createElement('canvas'),dpr=Math.min(devicePixelRatio||1,2);
+    canvas.width=Math.round(10*dpr);canvas.height=Math.round(104*dpr);
+    const ink=canvas.getContext('2d');
+    if(!ink)return;
+    const origin=rain.getBoundingClientRect();
+    canvas.style.left=Math.round(emitter.x-origin.left+lanes[lane]*6-5)+'px';
+    canvas.style.top=Math.round(emitter.y-origin.top+12)+'px';
+    ink.scale(canvas.width/10,canvas.height/104);
     ink.font='bold 9px Consolas, monospace';ink.textAlign='center';
-    for(const [i,column] of columns.entries()){
-      const period=13+column.tail,progress=seconds*column.speed+column.phase;
-      const pass=Math.floor(progress/period),head=progress%period;
-      for(let row=0;row<11;row++){
+    streams.push({canvas,ink,born:now,speed:14+Math.random()*7,tail:5+Math.random()*3,
+      bright:lane===1||lane===4,bits:Array.from({length:12},()=>Math.random()<.5?'0':'1')});
+    rain.append(canvas);lane=(lane+1)%lanes.length;
+  }
+  function drawRain(now){
+    if(emitter&&now>=nextDrop){
+      spawnColumn(now);nextDrop=now+100;
+    }
+    for(let i=streams.length-1;i>=0;i--){
+      const {canvas,ink,born,speed,tail,bright,bits}=streams[i],head=(now-born)*speed/1000;
+      if(head>=bits.length+tail){canvas.remove();streams.splice(i,1);continue}
+      ink.clearRect(0,0,10,104);
+      for(let row=0;row<bits.length;row++){
         const behind=head-row;
-        if(behind<=-1||behind>=column.tail)continue;
-        const enter=Math.min(1,behind+1),trail=1-Math.max(0,behind)/column.tail;
-        const brightness=enter*trail*trail;
-        const headLight=i===3 ? .95 : .45;
-        const tip=Math.max(0,1-Math.abs(behind))*headLight;
-        ink.fillStyle='rgba('+Math.round(59+157*tip)+','+Math.round(196+57*tip)+','+Math.round(107+101*tip)+','+(brightness*Math.min(1,(11-row)/2))+')';
-        ink.fillText(column.bits[(pass*11+row)%column.bits.length],6+i*9,8+row*cell);
+        if(behind<=-1||behind>=tail)continue;
+        const trail=1-Math.max(0,behind)/tail;
+        const alpha=Math.min(1,behind+1)*trail*trail*Math.min(1,(bits.length-row)/2);
+        const tip=Math.max(0,1-Math.abs(behind))*(bright ? .95 : .45);
+        ink.fillStyle='rgba('+Math.round(59+157*tip)+','+Math.round(196+57*tip)+','+Math.round(107+101*tip)+','+alpha+')';
+        ink.fillText(bits[row],5,8+row*9);
       }
     }
   }
@@ -484,15 +490,23 @@ function installWater(){
   const lifetime=2400,waves=[];
   let surface=null,frame=0,lastPaint=-Infinity;
   function createSurface(bounds){
-    const cellSize=Math.max(2,Math.sqrt(bounds.width*bounds.height/100000));
-    const w=Math.ceil(bounds.width/cellSize),h=Math.ceil(bounds.height/cellSize);
+    // Sample only the water around the active contacts. One fine texel resolves a narrow rim.
+    const pad=147;
+    const left=Math.max(0,Math.floor(Math.min(...waves.map(v=>v.x))-pad));
+    const top=Math.max(0,Math.floor(Math.min(...waves.map(v=>v.y))-pad));
+    const right=Math.min(bounds.width,Math.ceil(Math.max(...waves.map(v=>v.x))+pad));
+    const bottom=Math.min(bounds.height,Math.ceil(Math.max(...waves.map(v=>v.y))+pad));
+    const width=right-left,height=bottom-top,cellSize=Math.max(1.05,Math.sqrt(width*height/160000));
+    const w=Math.ceil(width/cellSize),h=Math.ceil(height/cellSize);
     const map=document.createElement('canvas');map.width=w;map.height=h;
     const ctx=map.getContext('2d');
     if(!ctx)return null;
     const pixels=ctx.createImageData(w,h),flat=new Uint8ClampedArray(pixels.data.length);
-    for(let i=0;i<flat.length;i+=4){flat[i]=128;flat[i+1]=128;flat[i+3]=255}
-    field.setAttribute('width',bounds.width);field.setAttribute('height',bounds.height);
-    return {map,ctx,pixels,flat,w,h,dx:bounds.width/w,dy:bounds.height/h};
+    flat.fill(128);
+    for(let i=3;i<flat.length;i+=4)flat[i]=255;
+    field.setAttribute('x',left);field.setAttribute('y',top);
+    field.setAttribute('width',width);field.setAttribute('height',height);
+    return {map,ctx,pixels,flat,w,h,left,top,dx:width/w,dy:height/h};
   }
   function release(){
     region.classList.remove('water-active');field.removeAttribute('href');
@@ -500,7 +514,7 @@ function installWater(){
   }
   function stop(){
     cancelAnimationFrame(frame);frame=0;lastPaint=-Infinity;
-    release();rain.hidden=true;
+    release();emitter=null;nextDrop=0;streams.length=0;rain.replaceChildren();
   }
   function disturb(e){
     if(!waterSupported||!region.contains(e.target))return;
@@ -509,30 +523,41 @@ function installWater(){
     if(!box.width||!box.height)return;
     const last=waves[waves.length-1];
     if(waves.length>=2||(last&&(now-last.born<780||Math.hypot(x-last.x,y-last.y)<70)))return;
-    surface??=createSurface(box);
-    if(surface)waves.push({x,y,born:now});
+    const angle=Math.atan2(e.movementY||0,e.movementX||0);
+    waves.push({x,y,born:now,ux:Math.cos(angle),uy:Math.sin(angle)});
+    surface=createSurface(box);
+    if(!surface)release();
   }
   function paintWater(now){
     while(waves.length&&now-waves[0].born>=lifetime)waves.shift();
     if(!waves.length){release();return}
-    const {w,h,dx,dy,pixels,flat,map,ctx}=surface,data=pixels.data;
+    const {w,h,dx,dy,pixels,flat,map,ctx,left,top}=surface,data=pixels.data;
     data.set(flat);
     for(const wave of waves){
       const age=(now-wave.born)/lifetime;
-      const radius=7+88*(1-(1-age)**1.5),band=2.8+age*1.1;
+      const radius=7+95*(1-(1-age)**1.5),band=3.0+age*1.4;
       const fade=Math.min(1,age*18)*(1-age)**1.2;
-      const outer=radius+band*3;
-      for(let j=Math.max(0,Math.floor((wave.y-outer)/dy));j<Math.min(h,Math.ceil((wave.y+outer)/dy));j++){
-        for(let i=Math.max(0,Math.floor((wave.x-outer)/dx));i<Math.min(w,Math.ceil((wave.x+outer)/dx));i++){
-          const rx=(i+.5)*dx-wave.x,ry=(j+.5)*dy-wave.y;
-          const r=Math.hypot(rx,ry),q=(r-radius)/band;
-          if(!r||Math.abs(q)>3)continue;
-          const nx=rx/r,ny=ry/r,envelope=Math.exp(-.5*q*q);
-          const slope=-q*envelope*fade,k=4*(j*w+i);
-          data[k]+=163*slope*nx;data[k+1]+=163*slope*ny;
-          // A narrow sunlit face catches light even over a flat part of the landscape.
-          const incident=Math.max(0,-.58*nx-.81*ny);
-          data[k+2]+=Math.round(138*Math.exp(-1.9*(q+.30)**2)*fade*(.10+.90*incident**1.8));
+      const outer=radius*1.15+band*4,cx=wave.x-left,cy=wave.y-top;
+      for(let j=Math.max(0,Math.floor((cy-outer)/dy));j<Math.min(h,Math.ceil((cy+outer)/dy));j++){
+        for(let i=Math.max(0,Math.floor((cx-outer)/dx));i<Math.min(w,Math.ceil((cx+outer)/dx));i++){
+          const rx=(i+.5)*dx-cx,ry=(j+.5)*dy-cy,r=Math.sqrt(rx*rx+ry*ry);
+          if(!r||Math.abs(r-radius)>radius*.14+band*5)continue;
+          const nx=rx/r,ny=ry/r,along=nx*wave.ux+ny*wave.uy,across=ny*wave.ux-nx*wave.uy;
+          const lobe=along*along-across*across,twist=across*(3-4*across*across);
+          const q=(r-radius*(1+.075*lobe+.038*twist))/band;
+          if(q< -5||q>3)continue;
+          // Opposed slopes at the crest and in its wake bend the underlying letters twice.
+          const wake=q+2.25+.32*twist;
+          const slope=(-q*Math.exp(-.5*q*q)+.55*wake*Math.exp(-.76*wake*wake))*fade;
+          const k=4*(j*w+i);
+          data[k]+=172*slope*nx;data[k+1]+=172*slope*ny;
+          const sun=-.58*nx-.81*ny;
+          const facets=.70+.30*Math.cos(8*along+4*twist+2.3*age);
+          const key=(.14+.86*Math.max(0,sun)**1.6)*facets;
+          const glint=116*key*Math.exp(-3.2*(q+.28)**2);
+          const caustic=63*(.20+.80*Math.max(0,-sun))*facets*Math.exp(-2.2*wake*wake);
+          const shadow=64*(.45+.55*Math.abs(sun))*Math.exp(-1.3*(q-.87)**2);
+          data[k+2]+=(glint+caustic-shadow)*fade;
         }
       }
     }
@@ -540,29 +565,25 @@ function installWater(){
   }
   function render(now){
     frame=0;if(!allowed()){stop();return}
+    drawRain(now);
     if(now-lastPaint>=1000/30-1){
-      if(!rain.hidden)drawRain(now/1000);
       if(surface)paintWater(now);
       lastPaint=now;
     }
-    if(!rain.hidden||surface)frame=requestAnimationFrame(render);
+    if(emitter||streams.length||surface)frame=requestAnimationFrame(render);
   }
   function track(e){
-    if(e.pointerType!=='mouse'||e.buttons||!allowed()){rain.hidden=true;return}
-    if(e.clientX>=document.documentElement.clientWidth){rain.hidden=true;return}
-    if(ink){
-      rain.style.transform='translate3d('+Math.round(e.clientX-width/2)+'px,'+Math.round(e.clientY+12)+'px,0)';
-      rain.hidden=false;
-    }
+    if(e.pointerType!=='mouse'||e.buttons||!allowed()||e.clientX>=document.documentElement.clientWidth){emitter=null;return}
+    emitter={x:e.clientX,y:e.clientY};
     disturb(e);
     if(!frame)frame=requestAnimationFrame(render);
   }
   document.addEventListener('pointermove',track,{passive:true});
   document.addEventListener('pointerover',e=>{if(!e.relatedTarget)track(e)},{passive:true});
-  document.addEventListener('pointerout',e=>{if(!e.relatedTarget)rain.hidden=true});
-  document.addEventListener('pointerdown',()=>{rain.hidden=true},{passive:true});
+  document.addEventListener('pointerout',e=>{if(!e.relatedTarget)emitter=null});
+  document.addEventListener('pointerdown',()=>{emitter=null},{passive:true});
   document.addEventListener('pointerup',track,{passive:true});
-  window.addEventListener('blur',stop);window.addEventListener('resize',()=>{stop();sizeRain()});
+  window.addEventListener('blur',stop);window.addEventListener('resize',stop);
   window.addEventListener('pagehide',stop);document.addEventListener('visibilitychange',stop);
   pauseButton.addEventListener('click',e=>{
     stop();
