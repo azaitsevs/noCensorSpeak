@@ -225,15 +225,13 @@
     body {position:relative}
     .code-rain {position:absolute;inset:0;overflow:clip;pointer-events:none;user-select:none;z-index:4}
     .code-stream {position:absolute;display:flex;flex-direction:column;align-items:center;color:#65f09d;
-      font:500 8px/1.05 var(--mono);text-shadow:0 0 2px #154e2c;animation:code-fall var(--fall-time) linear both}
+      font:500 8px/1.05 var(--mono);text-shadow:0 0 2px #154e2c;animation:code-scatter var(--flight) linear both}
     .code-stream b {font-weight:inherit}.code-stream b:last-child {color:#b4ffcc;text-shadow:0 0 5px #69fc98}
-    @keyframes code-fall {
-      0% {opacity:0;transform:translate(0,-12px)}
-      15% {opacity:.63}
-      44% {transform:translate(0,8px)}
-      46% {transform:translate(2px,9px)}
-      52% {transform:translate(0,11px);opacity:.5}
-      100% {transform:translate(0,28px);opacity:0}
+    @keyframes code-scatter {
+      0% {opacity:0;transform:translate(0,0)}
+      10% {opacity:.9}
+      44% {opacity:.74;transform:translate(var(--mid-x),var(--mid-y))}
+      100% {opacity:0;transform:translate(var(--end-x),var(--end-y))}
     }
     .water-filters {position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
     @media (pointer:fine) and (hover:hover) and (prefers-reduced-motion:no-preference) {
@@ -456,14 +454,14 @@ function installWater(){
   const waterSupported=CSS.supports('filter','url(#water-refraction)');
   const rain=document.createElement('div');rain.className='code-rain';rain.setAttribute('aria-hidden','true');
   document.body.append(rain);
-  const lifetime=3800,interval=1000/30;
+  const lifetime=1350,interval=1000/30;
   const alphabet='01アイウエオカキクケコサシスセソタチツテトナニヌネノ<>+';
   let surface=null,frame=0,lastPaint=0,lastPoint=null,lastCode=null;
   const allowed=()=>finePointer.matches&&!motion.matches&&!paused&&!document.hidden;
 
   function createSurface(bounds){
     // The landscape owns a stationary field for the whole lifetime of its waves.
-    const cell=Math.max(4,Math.sqrt(bounds.width*bounds.height/42000));
+    const cell=Math.max(3,Math.sqrt(bounds.width*bounds.height/72000));
     const w=Math.max(3,Math.ceil(bounds.width/cell)),h=Math.max(3,Math.ceil(bounds.height/cell));
     const map=document.createElement('canvas');map.width=w;map.height=h;
     const ctx=map.getContext('2d');
@@ -483,24 +481,32 @@ function installWater(){
   function emitCode(e){
     if(!allowed()||e.buttons||e.pointerType!=='mouse')return;
     const {pageX:x,pageY:y}=e,now=performance.now();
-    if(lastCode&&(now-lastCode.time<220||Math.hypot(x-lastCode.x,y-lastCode.y)<68))return;
+    if(lastCode&&(now-lastCode.time<90||Math.hypot(x-lastCode.x,y-lastCode.y)<24))return;
     lastCode={x,y,time:now};
-    const column=document.createElement('span');column.className='code-stream';
-    column.style.left=(x+5)+'px';column.style.top=(y-5)+'px';
-    column.style.setProperty('--fall-time',(950+Math.random()*350)+'ms');
-    const count=2+Math.floor(Math.random()*3);
-    for(let j=0;j<count;j++){
-      const ch=document.createElement('b');ch.textContent=glyph();ch.style.opacity=String(.16+.84*(j+1)/count);
-      column.append(ch);
+    const spread=Math.random()*.55-.275;
+    for(let row=0;row<4;row++){
+      const angle=(row+.5)*Math.PI/2+spread+(Math.random()-.5)*.24;
+      const reach=36+Math.random()*32,dx=Math.cos(angle)*reach,dy=Math.sin(angle)*reach*.68;
+      const column=document.createElement('span');column.className='code-stream';
+      column.style.left=(x+Math.cos(angle)*7)+'px';column.style.top=(y-8+Math.sin(angle)*6)+'px';
+      column.style.setProperty('--flight',(500+Math.random()*220)+'ms');
+      column.style.setProperty('--mid-x',dx*.66+'px');column.style.setProperty('--mid-y',dy*.66+'px');
+      column.style.setProperty('--end-x',dx+'px');column.style.setProperty('--end-y',(dy+12)+'px');
+      const count=3+Math.floor(Math.random()*3);
+      for(let j=0;j<count;j++){
+        const ch=document.createElement('b');ch.textContent=glyph();ch.style.opacity=String(.16+.84*(j+1)/count);
+        column.append(ch);
+      }
+      column.addEventListener('animationend',()=>column.remove(),{once:true});rain.append(column);
     }
-    column.addEventListener('animationend',()=>column.remove(),{once:true});rain.append(column);
   }
   function disturb(s,x,y,vx,vy,power){
     const cx=x/s.cellX,cy=y/s.cellY;
     for(let j=Math.max(1,Math.floor(cy)-6);j<Math.min(s.h-1,cy+7);j++){
       for(let i=Math.max(1,Math.floor(cx)-6);i<Math.min(s.w-1,cx+7);i++){
         const dx=i-cx,dy=j-cy,along=dx*vx+dy*vy,across=dy*vx-dx*vy;
-        s.height[j*s.w+i]+=power*Math.exp(-along*along*.19-across*across*.32)*(1+.18*across);
+        const radius=along*along*.26+across*across*.47;
+        s.height[j*s.w+i]+=power*(1-radius)*Math.exp(-radius);
       }
     }
   }
@@ -510,18 +516,18 @@ function installWater(){
       const {height,previous,scratch}=s;
       for(let j=1;j<h-1;j++)for(let i=1;i<w-1;i++){
         const k=j*w+i,v=height[k],lap=height[k-1]+height[k+1]+height[k-w]+height[k+w]-4*v;
-        scratch[k]=v+(v-previous[k])*.989+.37*lap;
+        scratch[k]=v+(v-previous[k])*.972+.37*lap;
       }
       s.previous=height;s.height=scratch;s.scratch=previous;
     }
-    const fade=Math.min(1,(lifetime-(now-s.lastTouch))/850),height=s.height,data=s.pixels.data;
+    const fade=Math.min(1,(lifetime-(now-s.lastTouch))/650),height=s.height,data=s.pixels.data;
     for(let j=0;j<h;j++)for(let i=0;i<w;i++){
       const k=j*w+i,inside=i>0&&i<w-1&&j>0&&j<h-1;
       const sx=inside?height[k+1]-height[k-1]:0,sy=inside?height[k+w]-height[k-w]:0;
       const curve=inside?4*height[k]-height[k-1]-height[k+1]-height[k-w]-height[k+w]:0;
-      const light=Math.max(0,.71*sx-.42*sy+curve*1.6);
+      const crest=Math.max(0,curve-.10)*Math.max(0,.71*sx-.42*sy);
       data[4*k]=128+125*sx/(.7+Math.abs(sx))*fade;data[4*k+1]=128+125*sy/(.7+Math.abs(sy))*fade;
-      data[4*k+2]=Math.min(74,light*20+light*light*32)*fade;data[4*k+3]=255;
+      data[4*k+2]=Math.min(28,crest*18)*fade;data[4*k+3]=255;
     }
     s.ctx.putImageData(s.pixels,0,0);field.setAttribute('href',s.map.toDataURL());region.classList.add('water-active');
   }
