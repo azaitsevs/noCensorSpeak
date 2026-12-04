@@ -215,6 +215,12 @@
       .tour,#network{grid-template-columns:1fr}.tour figure{padding-block:20px}.radio-caption{top:3%}
     }
     .deck .log {min-height:84px;align-content:start}
+    .broadcast .console {perspective:1050px}
+    .screen {border-radius:18px;transform:rotateX(var(--tilt-x,0deg)) rotateY(var(--tilt-y,0deg));background:linear-gradient(125deg,#d9e8ff0d,transparent 36%,#9fb9ff09);box-shadow:inset 0 0 0 1px #cfb3ea44,inset 0 1px 5px #dce8ff23}
+    .screen::before {z-index:2}
+    .screen .globe {position:relative;z-index:1}
+    .screen .radio-caption {z-index:2}
+    .lens {position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;pointer-events:none}
     .water-trail {position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:6;contain:strict}
     .water-ring {position:absolute;width:52px;height:40px;margin:-20px 0 0 -26px;border:1.5px solid #8ffff4;border-radius:50%;box-shadow:0 0 5px #46e9ed70;animation:water-ring 850ms ease-out both}
     .water-ring::after {content:"";position:absolute;inset:15%;border-radius:50%;border:1px solid #bb92fc}
@@ -242,7 +248,7 @@
       <div class="actions"><a class="button" href="https://github.com/azaitsevs/noCensorSpeak/releases/latest/download/noCensorSpeak.exe"><span aria-hidden="true">↓</span> Download for Windows</a><a class="secondary" href="#start">Quick start</a></div>
     </div>
 <div class="console" aria-label="Simulated room activity"><div class="console-head"><span class="label">Room monitor</span><span class="status"><i class="dot"></i> Simulation</span></div>
-<div class="screen"><canvas id="globe" class="globe" role="img" aria-label="Rotating Earth with radio packets travelling between game sessions">Illustration of radio signals across the globe</canvas><span class="radio-caption" aria-hidden="true"></span></div>
+<div class="screen"><canvas class="lens" aria-hidden="true"></canvas><canvas id="globe" class="globe" role="img" aria-label="Rotating Earth with radio packets travelling between game sessions">Illustration of radio signals across the globe</canvas><span class="radio-caption" aria-hidden="true"></span></div>
 </div></section><div class="crt-glass" aria-hidden="true"></div></div>
 <div class="controls-bar"><div class="wrap scene-controls" role="group" aria-label="Simulation controls">
   <button type="button" class="intro-control" id="intro-audio" aria-pressed="false"><span aria-hidden="true">♫</span> <span id="audio-label">Play 30s radio intro</span></button>
@@ -551,6 +557,134 @@ document.querySelectorAll('[data-channel]').forEach(b=>b.addEventListener('click
 document.addEventListener('visibilitychange',refreshEarth);
 motion.addEventListener('change',refreshEarth);
 refreshEarth();
+
+// Refract the embedded landscape in the glass behind the separate globe layer.
+function makeLensRenderer(surface,photo){
+  const gl=surface.getContext('webgl',{alpha:true,antialias:false,premultipliedAlpha:false,depth:false,stencil:false});
+  if(!gl)return null;
+  const shaders=[],program=gl.createProgram(),buffer=gl.createBuffer(),texture=gl.createTexture();
+  function dispose(){
+    gl.deleteTexture(texture);gl.deleteBuffer(buffer);gl.deleteProgram(program);
+    for(const shader of shaders)gl.deleteShader(shader);
+  }
+  function compile(type,source){
+    const shader=gl.createShader(type);shaders.push(shader);gl.shaderSource(shader,source);gl.compileShader(shader);
+    if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(program,shader);
+  }
+  try{
+    compile(gl.VERTEX_SHADER,`
+      attribute vec2 pos; varying vec2 uv;
+      void main(){uv=pos*.5+.5;gl_Position=vec4(pos,0.,1.);}
+    `);
+    compile(gl.FRAGMENT_SHADER,`
+      precision highp float;
+      varying vec2 uv;
+      uniform vec2 size,mouse;
+      uniform vec4 crop;
+      uniform sampler2D scene;
+      float edge(vec2 p){
+        vec2 q=abs(p)-(size*.5-18.);
+        return length(max(q,0.))+min(max(q.x,q.y),0.)-18.;
+      }
+      float grain(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+      void main(){
+        vec2 p=(uv-.5)*size;
+        float d=edge(p),bevel=exp(min(0.,d)*.145);
+        vec2 grad=.5*vec2(edge(p+vec2(1.,0.))-edge(p-vec2(1.,0.)),edge(p+vec2(0.,1.))-edge(p-vec2(0.,1.)));
+        vec3 n=normalize(vec3(grad*bevel*2.+(uv-.5)*.11+mouse*.16,1.));
+        vec3 view=normalize(vec3((.5-uv)*.40-mouse*.17,1.));
+        vec3 light=normalize(vec3(mouse*1.1+vec2(-.52,.68),.85));
+        vec3 ray=refract(-view,n,1./1.45);
+        vec2 base=crop.xy+uv*crop.zw;
+        vec2 refracted=base+ray.xy*(.018+.046*bevel)*crop.zw;
+        vec2 prism=n.xy*(.0012+.006*bevel)*crop.zw;
+        vec3 glass=vec3(texture2D(scene,refracted+prism).r,texture2D(scene,refracted).g,texture2D(scene,refracted-prism).b);
+        float fres=.035+.965*pow(1.-max(0.,dot(n,view)),5.);
+        float gloss=pow(max(0.,dot(n,normalize(light+view))),82.);
+        float litEdge=max(0.,dot(grad,normalize(light.xy)));
+        vec2 inner=p+mouse*14.;
+        float caustic=pow(.5+.5*sin(inner.x*.018+inner.y*.035+2.*sin(inner.y*.021)),24.);
+        float dust=step(.994,grain(floor((p-mouse*6.)*.45)));
+        vec3 tint=mix(vec3(.43,.88,1.),vec3(.91,.64,1.),uv.x);
+        glass+=tint*(caustic*.032+dust*.07+gloss*.43+fres*.75+bevel*litEdge*.70);
+        float alpha=(.40+bevel*.46+gloss*.12)*(1.-smoothstep(-1.,0.,d));
+        gl_FragColor=vec4(glass,alpha);
+      }
+    `);
+    gl.linkProgram(program);
+    if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
+    gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+    const pos=gl.getAttribLocation(program,'pos');gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,2,gl.FLOAT,false,0,0);
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    for(const key of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,key,gl.CLAMP_TO_EDGE);
+    for(const key of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_2D,key,gl.LINEAR);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,photo);
+  }catch{dispose();return null}
+  const size=gl.getUniformLocation(program,'size'),mouse=gl.getUniformLocation(program,'mouse'),crop=gl.getUniformLocation(program,'crop');
+  return {dispose,resize(w,h,rect){
+    const scale=Math.min(devicePixelRatio||1,1.35,820/w);
+    surface.width=Math.max(1,Math.round(w*scale));surface.height=Math.max(1,Math.round(h*scale));
+    gl.viewport(0,0,surface.width,surface.height);gl.uniform2f(size,w,h);gl.uniform4fv(crop,rect);
+  },draw(x,y){gl.uniform2f(mouse,x,y);gl.drawArrays(gl.TRIANGLES,0,3)}};
+}
+function installLens(){
+  const box=document.querySelector('.screen'),surface=box.querySelector('.lens'),panel=box.parentElement;
+  let photo,renderer,attempted=false,visible=false,raf=0,last=0,x=0,y=0,tx=0,ty=0;
+  const enabled=()=>visible&&finePointer.matches&&!motion.matches&&!paused&&!document.hidden;
+  function reset(){
+    cancelAnimationFrame(raf);raf=0;last=0;x=y=tx=ty=0;
+    box.style.removeProperty('--tilt-x');box.style.removeProperty('--tilt-y');
+    renderer?.draw(0,0);
+  }
+  function sizeLens(){
+    if(!renderer||!photo?.naturalWidth)return;
+    const w=box.clientWidth,h=box.clientHeight,stageRect=stage.getBoundingClientRect(),frame=panel.getBoundingClientRect();
+    if(!w||!h)return;
+    const scale=Math.max(stage.clientWidth/photo.naturalWidth,stage.clientHeight/photo.naturalHeight);
+    const iw=photo.naturalWidth*scale,ih=photo.naturalHeight*scale;
+    const left=frame.left-stageRect.left+(iw-stage.clientWidth)*.5;
+    const top=frame.top-stageRect.top+box.offsetTop+(ih-stage.clientHeight)*.66;
+    renderer.resize(w,h,[left/iw,1-(top+h)/ih,w/iw,h/ih]);renderer.draw(x,y);
+  }
+  function initialize(){
+    if(attempted||!enabled())return;
+    attempted=true;
+    if(!photo){
+      const url=getComputedStyle(stage,'::before').backgroundImage.match(/url\("(data:image\/jpeg;base64,[^"]+)"\)/);
+      if(!url)return;
+      photo=new Image();photo.onload=()=>{attempted=false;initialize()};photo.src=url[1];return;
+    }
+    if(photo.naturalWidth){renderer=makeLensRenderer(surface,photo);sizeLens()}
+  }
+  function frame(now){
+    raf=0;if(!enabled()){reset();return}
+    const f=1-Math.pow(.92,Math.min(3,last?(now-last)/16.67:1));last=now;
+    x+=(tx-x)*f;y+=(ty-y)*f;
+    box.style.setProperty('--tilt-x',(-y*3.1)+'deg');box.style.setProperty('--tilt-y',(x*4.2)+'deg');
+    renderer?.draw(x,y);
+    if(Math.max(Math.abs(x-tx),Math.abs(y-ty))>.001)raf=requestAnimationFrame(frame);else last=0;
+  }
+  function target(a,b){tx=a;ty=b;if(enabled()&&!raf)raf=requestAnimationFrame(frame)}
+  function track(e){
+    if(!enabled()||e.buttons||e.pointerType!=='mouse')return;
+    const b=panel.getBoundingClientRect(),clamp=v=>Math.max(-1,Math.min(1,v));
+    target(clamp(2*(e.clientX-b.left)/b.width-1),clamp(1-2*(e.clientY-b.top-box.offsetTop)/box.clientHeight));
+  }
+  function sync(){if(enabled())initialize();else reset()}
+  const resized=new ResizeObserver(sizeLens);resized.observe(stage);resized.observe(box);
+  const viewed=new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;sync()});viewed.observe(box);
+  panel.addEventListener('pointermove',track,{passive:true});panel.addEventListener('pointerleave',()=>target(0,0));
+  document.addEventListener('visibilitychange',sync);pauseButton.addEventListener('click',sync);
+  motion.addEventListener('change',sync);finePointer.addEventListener('change',sync);
+  surface.addEventListener('webglcontextlost',e=>{e.preventDefault();renderer=null});
+  surface.addEventListener('webglcontextrestored',()=>{attempted=false;initialize()});
+  window.addEventListener('pagehide',()=>{reset();renderer?.dispose();renderer=null;attempted=false});
+  window.addEventListener('pageshow',sync);
+}
+installLens();
 
 // A local, opt-in thirty-second sound design. Only the output device is used.
 const audioButton=document.getElementById('intro-audio'),audioLabel=document.getElementById('audio-label');
