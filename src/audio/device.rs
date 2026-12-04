@@ -28,8 +28,54 @@ macro_rules! with_format {
 
 pub(super) use with_format;
 
+fn audio_host() -> Option<Host> {
+    #[cfg(windows)]
+    if !wasapi_apartment::ready() {
+        return None;
+    }
+    Some(cpal::default_host())
+}
+
+#[cfg(windows)]
+mod wasapi_apartment {
+    use std::{ptr, sync::OnceLock};
+    use windows_sys::Win32::System::Com::{
+        CoIncrementMTAUsage, CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED,
+    };
+
+    struct Worker(bool);
+    impl Drop for Worker {
+        fn drop(&mut self) {
+            if self.0 {
+                // Balance this worker's successful CoInitializeEx on the same thread.
+                unsafe { CoUninitialize() };
+            }
+        }
+    }
+    thread_local! {
+        static WORKER: Worker = Worker(unsafe {
+            CoInitializeEx(ptr::null(), COINIT_MULTITHREADED as u32) >= 0
+        });
+    }
+    pub(super) fn ready() -> bool {
+        // CPAL 0.15 caches its WASAPI enumerator for the lifetime of the process.
+        // All our audio workers join the same MTA, including the first to call CPAL.
+        // Match the static enumerator's lifetime even when no audio worker is alive.
+        static PROCESS_MTA: OnceLock<bool> = OnceLock::new();
+        WORKER.with(|worker| {
+            worker.0
+                && *PROCESS_MTA.get_or_init(|| unsafe {
+                    let mut cookie = ptr::null_mut();
+                    CoIncrementMTAUsage(&mut cookie) >= 0
+                })
+        })
+    }
+}
+
 pub(super) fn automatic(input: bool) -> (String, bool) {
-    let host = cpal::default_host();
+    let Some(host) = audio_host() else {
+        return (DEFAULT_DEVICE.to_string(), false);
+    };
     let default = if input {
         host.default_input_device()
     } else {
@@ -84,7 +130,10 @@ fn supported(config: &SupportedStreamConfig) -> bool {
 }
 
 pub(super) fn names(input: bool) -> Vec<String> {
-    let mut names: Vec<_> = enumerate(&cpal::default_host(), input)
+    let Some(host) = audio_host() else {
+        return vec![DEFAULT_DEVICE.to_string()];
+    };
+    let mut names: Vec<_> = enumerate(&host, input)
         .into_iter()
         .map(|(name, _)| name)
         .collect();
@@ -98,24 +147,25 @@ pub(super) fn select(name: &str, input: bool) -> Result<Device, String> {
 }
 
 fn select_device(name: &str, input: bool, known: Option<&Device>) -> Result<Device, String> {
-    let host = cpal::default_host();
-    let device = if name == DEFAULT_DEVICE {
-        if input {
-            host.default_input_device()
+    let device = audio_host().and_then(|host| {
+        if name == DEFAULT_DEVICE {
+            if input {
+                host.default_input_device()
+            } else {
+                host.default_output_device()
+            }
+        } else if let Some(known) = known {
+            // The endpoint was resolved in this direction when the user chose it.
+            // Comparing IDs needs neither names nor probes of other devices' formats.
+            host.devices()
+                .ok()
+                .and_then(|mut devices| devices.find(|device| same_device(known, device)))
         } else {
-            host.default_output_device()
+            enumerate(&host, input)
+                .into_iter()
+                .find_map(|(label, device)| (label == name).then_some(device))
         }
-    } else if let Some(known) = known {
-        // The endpoint was resolved in this direction when the user chose it.
-        // Comparing IDs needs neither names nor probes of other devices' formats.
-        host.devices()
-            .ok()
-            .and_then(|mut devices| devices.find(|device| same_device(known, device)))
-    } else {
-        enumerate(&host, input)
-            .into_iter()
-            .find_map(|(label, device)| (label == name).then_some(device))
-    };
+    });
     device.ok_or_else(|| {
         if name == DEFAULT_DEVICE {
             "устройство по умолчанию недоступно".to_string()
@@ -248,6 +298,20 @@ fn enumerate(host: &Host, input: bool) -> Vec<(String, Device)> {
 mod tests {
     use super::*;
     use cpal::{SampleRate, SupportedBufferSize};
+
+    #[cfg(windows)]
+    #[test]
+    fn wasapi_devices_remain_queryable_after_the_discovery_thread_exits() {
+        for input in [true, false, true] {
+            std::thread::spawn(move || {
+                let host = audio_host().expect("audio worker joined the MTA");
+                assert!(host.devices().is_ok());
+                let _ = automatic(input);
+            })
+            .join()
+            .unwrap();
+        }
+    }
 
     #[test]
     fn automatic_selection_keeps_system_default_when_usable() {
