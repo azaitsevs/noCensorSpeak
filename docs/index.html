@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>noCensorSpeak — Voice rooms for up to 8 people on Windows. Talk with friends and share a game server through one invitation.</title>
-  <meta name="description" content="Create a voice room, send a friend the key, and start talking. The same room can give your friends access to a game server running on your PC." />
+  <title>noCensorSpeak — Encrypted P2P voice chat and LAN gaming over the internet</title>
+  <meta name="description" content="Encrypted P2P voice chat and LAN gaming over the internet for up to 8 people on Windows. One invite for voice and a game server. An alternative to Hamachi or Radmin VPN for games with single-port direct connect." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Manrope:wght@400;500;600;700&family=Outfit:wght@700;800&display=swap" rel="stylesheet" />
@@ -78,7 +78,7 @@
     }
     .hero-scrim {
       position: absolute; inset: 0;
-      background: linear-gradient(90deg, rgba(18,5,38,0) 0%, rgba(21,7,44,0) 38.2%, rgba(21,7,44,0) 53%);
+      background: linear-gradient(90deg, rgba(18,5,38,0.98) 0%, rgba(21,7,44,0.96) 46%, transparent 76%);
     }
     .hero-content {
       position: relative; z-index: 2; max-width: 54%; padding: 40px; color: #f4f1ff;
@@ -143,10 +143,7 @@
     }
     .faq-item summary { font-weight: 700; cursor: pointer; }
     .faq-item p { margin-top: 10px; font-size: 14px; color: var(--ink-muted); }
-    footer {
-      border-radius: 18px; overflow: hidden; border: 1px solid rgba(125,211,252,0.35);
-      background: var(--cyber-bg);
-    }
+    footer a { display: block; }
     footer img { display: block; width: 100%; height: auto; }
     @media (max-width: 860px) {
       nav { display: none; }
@@ -182,7 +179,8 @@
       <div class="hero-content">
         <div class="kicker">WINDOWS X64 · 8 PEOPLE · V0.2.9</div>
         <h1>noCensorSpeak</h1>
-        <p>Voice rooms for up to 8 people on Windows. Talk with friends and share a game server through one invitation.</p>
+        <p><strong>Encrypted P2P voice chat and LAN gaming over the internet</strong></p>
+        <p>One invite lets friends talk and join your game server by local address. For games with single-port direct connect, it’s an alternative to Hamachi or Radmin VPN. No virtual network adapter required.</p>
         <div class="hero-actions">
           <a class="btn-cta" href="https://github.com/azaitsevs/noCensorSpeak/releases/latest">Download noCensorSpeak.exe</a>
           <a class="btn-secondary" href="https://github.com/azaitsevs/noCensorSpeak">GitHub →</a>

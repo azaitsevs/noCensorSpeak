@@ -1,3 +1,7 @@
+<h1 align="center">noCensorSpeak</h1>
+
+<p align="center"><strong>Encrypted P2P voice chat and LAN gaming over the internet</strong></p>
+
 <p align="center">
   <img src="./docs/images/hero-banner.png" alt="noCensorSpeak — 3D Synthwave Banner" width="100%" />
 </p>
@@ -10,11 +14,7 @@
   <img src="./docs/images/icon.png" alt="noCensorSpeak icon" width="76" />
 </p>
 
-<h1 align="center">noCensorSpeak</h1>
-
-<p align="center">
-  <strong>Create a voice room, send a friend the key, and start talking. The same room can give your friends access to a game server running on your PC.</strong>
-</p>
+<p align="center">Invite friends to talk and join your game server with one key. For games that support direct connections on one port, noCensorSpeak is an alternative to Hamachi or Radmin VPN: each friend connects to a local address, without installing a virtual network adapter.</p>
 
 <p align="center">
   <a href="https://github.com/azaitsevs/noCensorSpeak/releases/latest">

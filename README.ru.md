@@ -1,3 +1,7 @@
+<h1 align="center">noCensorSpeak</h1>
+
+<p align="center"><strong>Зашифрованный голосовой P2P-чат и игры по локальной сети через интернет</strong></p>
+
 <p align="center">
   <img src="./docs/images/hero-banner.png" alt="noCensorSpeak — 3D Synthwave Banner" width="100%" />
 </p>
@@ -10,11 +14,7 @@
   <img src="./docs/images/icon.png" alt="noCensorSpeak icon" width="76" />
 </p>
 
-<h1 align="center">noCensorSpeak</h1>
-
-<p align="center">
-  <strong>Создайте голосовую комнату, отправьте другу ключ и начинайте говорить. Та же комната позволяет открыть друзьям доступ к игровому серверу на вашем ПК.</strong>
-</p>
+<p align="center">Одного приглашения хватит, чтобы созвониться и зайти на игровой сервер друга. Если игра поддерживает прямое подключение по одному порту, noCensorSpeak можно использовать вместо Hamachi или Radmin VPN. Каждый гость вводит локальный адрес в самой игре. Устанавливать виртуальный сетевой адаптер не нужно.</p>
 
 <p align="center">
   <a href="https://github.com/azaitsevs/noCensorSpeak/releases/latest">

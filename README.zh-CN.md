@@ -1,3 +1,7 @@
+<h1 align="center">noCensorSpeak</h1>
+
+<p align="center"><strong>加密 P2P 语音聊天与跨互联网局域网联机</strong></p>
+
 <p align="center">
   <img src="./docs/images/hero-banner.png" alt="noCensorSpeak — 3D Synthwave Banner" width="100%" />
 </p>
@@ -10,11 +14,7 @@
   <img src="./docs/images/icon.png" alt="noCensorSpeak icon" width="76" />
 </p>
 
-<h1 align="center">noCensorSpeak</h1>
-
-<p align="center">
-  <strong>创建语音房间，把密钥发给好友即可开麦畅聊。同一个房间还能直接将你电脑上运行的游戏服务器共享给好友。</strong>
-</p>
+<p align="center">用同一个邀请码就能和好友语音聊天，加入好友的游戏服务器。对于支持通过单个端口直连的游戏，noCensorSpeak 可以替代 Hamachi 或 Radmin VPN。每位玩家在游戏中输入自己的本地连接地址即可，无需安装虚拟网卡。</p>
 
 <p align="center">
   <a href="https://github.com/azaitsevs/noCensorSpeak/releases/latest">
