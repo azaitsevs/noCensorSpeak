@@ -41,6 +41,7 @@ jobs:
           # Keep native Windows device and UI tests isolated from concurrent test cases.
           RUST_TEST_THREADS: 1
           RUST_TEST_NOCAPTURE: 1
+          LINK: /MAP
         run: ./build.ps1 -Action test -Offline
       - name: Show Windows crash diagnostics if a native test exits abnormally
         if: failure() && steps.tests.outcome == 'failure'
@@ -50,7 +51,25 @@ jobs:
           $debugger = Get-Command gdb.exe -ErrorAction SilentlyContinue
           $test = Get-ChildItem target/release/deps/noCensorSpeak-*.exe | Select-Object -First 1
           if ($debugger -and $test) {
-            & $debugger.Source --batch -ex 'set pagination off' -ex run -ex 'bt 24' --args $test.FullName --test-threads=1
+            $trace = & $debugger.Source --batch -ex 'set pagination off' -ex run -ex 'info files' -ex 'bt 18' --args $test.FullName --test-threads=1 2>&1
+            $trace | Select-String 'received signal|#\d+ | is .text$'
+            $text = ($trace | Select-String '(0x[0-9a-f]+) - 0x[0-9a-f]+ is .text$' | Select-Object -First 1)
+            $map = Get-ChildItem -Recurse target -Filter ($test.BaseName + '.map') | Select-Object -First 1
+            if ($text -and $map) {
+              $symbols = foreach ($line in [IO.File]::ReadLines($map.FullName)) {
+                if ($line -match '^\s+[\da-f]+:[\da-f]+\s+(\S+)\s+([\da-f]{16})\s') {
+                  [pscustomobject]@{Name=$Matches[1];Address=[Convert]::ToInt64($Matches[2],16)}
+                }
+              }
+              $symbols = @($symbols | Sort-Object Address)
+              $base = [Convert]::ToInt64($text.Matches[0].Groups[1].Value,16) - 0x1000
+              foreach ($frame in $trace) {
+                if ($frame -match '^#\d+\s+(0x[\da-f]+) in \?\?') {
+                  $address = [Convert]::ToInt64($Matches[1],16) - $base + 0x140000000
+                  ($symbols | Where-Object Address -le $address | Select-Object -Last 1).Name
+                }
+              }
+            }
           }
           exit 0
       - name: Build Windows x64 executable and checksum
