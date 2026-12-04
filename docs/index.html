@@ -237,8 +237,11 @@
 <svg class="water-filters" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
   <defs><filter id="water-refraction" x="-2%" y="-3%" width="104%" height="106%" primitiveUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
     <feFlood flood-color="#808080" result="flat"/>
-    <feImage id="wave-field" x="0" y="0" width="320" height="216" preserveAspectRatio="none" result="surface"/>
-    <feComposite in="surface" in2="flat" operator="over" result="normals"/>
+    <feImage id="wave-a" width="0" height="0" preserveAspectRatio="none" result="first"/>
+    <feComponentTransfer in="first" result="firstFaded"><feFuncA type="linear" slope="0"/></feComponentTransfer>
+    <feImage id="wave-b" width="0" height="0" preserveAspectRatio="none" result="second"/>
+    <feComponentTransfer in="second" result="secondFaded"><feFuncA type="linear" slope="0"/></feComponentTransfer>
+    <feMerge result="normals"><feMergeNode in="flat"/><feMergeNode in="firstFaded"/><feMergeNode in="secondFaded"/></feMerge>
     <feDisplacementMap in="SourceGraphic" in2="normals" scale="17" xChannelSelector="R" yChannelSelector="G" result="bent"/>
     <feColorMatrix in="normals" type="matrix" values="0 0 0 0 .15  0 0 0 0 .09  0 0 0 0 .28  0 0 -1.6 0 .80" result="shade"/>
     <feBlend in="bent" in2="shade" mode="multiply" result="trough"/>
@@ -444,7 +447,7 @@ document.getElementById('screens').addEventListener('click',event=>{
 });
 const finePointer=matchMedia('(pointer:fine) and (hover:hover)');
 function installWater(){
-  const region=document.querySelector('.broadcast'),field=document.getElementById('wave-field');
+  const region=document.querySelector('.broadcast');
   const waterSupported=CSS.supports('filter','url(#water-refraction)');
   const rain=document.createElement('div');
   rain.className='code-rain';
@@ -487,90 +490,97 @@ function installWater(){
   }
 
   const allowed=()=>finePointer.matches&&!motion.matches&&!paused&&!document.hidden;
-  const lifetime=2400,waves=[];
-  let surface=null,frame=0,lastPaint=-Infinity;
-  function createSurface(bounds){
-    // Sample only the water around the active contacts. One fine texel resolves a narrow rim.
-    const pad=147;
-    const left=Math.max(0,Math.floor(Math.min(...waves.map(v=>v.x))-pad));
-    const top=Math.max(0,Math.floor(Math.min(...waves.map(v=>v.y))-pad));
-    const right=Math.min(bounds.width,Math.ceil(Math.max(...waves.map(v=>v.x))+pad));
-    const bottom=Math.min(bounds.height,Math.ceil(Math.max(...waves.map(v=>v.y))+pad));
-    const width=right-left,height=bottom-top,cellSize=Math.max(1.05,Math.sqrt(width*height/160000));
-    const w=Math.ceil(width/cellSize),h=Math.ceil(height/cellSize);
-    const map=document.createElement('canvas');map.width=w;map.height=h;
-    const ctx=map.getContext('2d');
-    if(!ctx)return null;
-    const pixels=ctx.createImageData(w,h),flat=new Uint8ClampedArray(pixels.data.length);
-    flat.fill(128);
-    for(let i=3;i<flat.length;i+=4)flat[i]=255;
-    field.setAttribute('x',left);field.setAttribute('y',top);
-    field.setAttribute('width',width);field.setAttribute('height',height);
-    return {map,ctx,pixels,flat,w,h,left,top,dx:width/w,dy:height/h};
+  const lifetime=2400;
+  const slots=['wave-a','wave-b'].map(id=>{
+    const image=document.getElementById(id);
+    return {image,alpha:image.nextElementSibling.querySelector('feFuncA'),wave:null};
+  });
+  let frame=0,lastWave=null;
+
+  // Prepare the displacement and lighting profiles once. Only SVG bounds and opacity
+  // change in flight, so starting a distant wave cannot resample the existing one.
+  function prepareProfiles(){
+    if(!waterSupported||!finePointer.matches||motion.matches)return;
+    for(const [index,slot] of slots.entries()){
+      if(slot.image.hasAttribute('href'))continue;
+      const map=document.createElement('canvas'),size=224;
+      map.width=map.height=size;
+      const ctx=map.getContext('2d');
+      if(!ctx)return;
+      const pixels=ctx.createImageData(size,size),data=pixels.data;
+      for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+        const rx=x+.5-size/2,ry=y+.5-size/2,r=Math.hypot(rx,ry);
+        if(r<42||r>107)continue;
+        const nx=rx/r,ny=ry/r,along=index?ny:nx,across=index?-nx:ny;
+        const lobe=along*along-across*across,twist=across*(3-4*across*across);
+        const q=(r-80*(1+.075*lobe+.038*twist))/5.0;
+        if(q< -5||q>3)continue;
+        const wake=q+2.25+.32*twist;
+        const slope=-q*Math.exp(-.5*q*q)+.55*wake*Math.exp(-.76*wake*wake);
+        const sun=-.58*nx-.81*ny;
+        const facets=.70+.30*Math.cos(8*along+4*twist);
+        const key=(.14+.86*Math.max(0,sun)**1.6)*facets;
+        const glint=116*key*Math.exp(-3.2*(q+.28)**2);
+        const caustic=63*(.20+.80*Math.max(0,-sun))*facets*Math.exp(-2.2*wake*wake);
+        const shadow=64*(.45+.55*Math.abs(sun))*Math.exp(-1.3*(q-.87)**2);
+        const k=4*(y*size+x);
+        data[k]=128+172*slope*nx;data[k+1]=128+172*slope*ny;
+        data[k+2]=128+glint+caustic-shadow;
+        // Only the crest and its wake cover the other wave where paths cross.
+        data[k+3]=255*Math.min(1,Math.max(0,5+q),Math.max(0,3-q));
+      }
+      ctx.putImageData(pixels,0,0);
+      slot.image.setAttribute('href',map.toDataURL());
+    }
   }
-  function release(){
-    region.classList.remove('water-active');field.removeAttribute('href');
-    surface=null;waves.length=0;
+  prepareProfiles();
+
+  function retire(slot){
+    slot.wave=null;slot.alpha.setAttribute('slope','0');
+    slot.image.setAttribute('width','0');slot.image.setAttribute('height','0');
   }
   function stop(){
-    cancelAnimationFrame(frame);frame=0;lastPaint=-Infinity;
-    release();emitter=null;nextDrop=0;streams.length=0;rain.replaceChildren();
+    cancelAnimationFrame(frame);frame=0;lastWave=null;
+    for(const slot of slots)if(slot.wave)retire(slot);
+    region.classList.remove('water-active');
+    emitter=null;nextDrop=0;streams.length=0;rain.replaceChildren();
   }
   function disturb(e){
     if(!waterSupported||!region.contains(e.target))return;
     const box=region.getBoundingClientRect(),now=performance.now();
     const x=e.clientX-box.left,y=e.clientY-box.top;
     if(!box.width||!box.height)return;
-    const last=waves[waves.length-1];
-    if(waves.length>=2||(last&&(now-last.born<780||Math.hypot(x-last.x,y-last.y)<70)))return;
-    const angle=Math.atan2(e.movementY||0,e.movementX||0);
-    waves.push({x,y,born:now,ux:Math.cos(angle),uy:Math.sin(angle)});
-    surface=createSurface(box);
-    if(!surface)release();
+    if(lastWave&&now-lastWave.born<lifetime&&
+      (now-lastWave.born<780||Math.hypot(x-lastWave.x,y-lastWave.y)<70))return;
+    const slot=slots.find(s=>!s.wave||now-s.wave.born>=lifetime);
+    if(!slot||!slot.image.hasAttribute('href'))return;
+    slot.wave={x,y,born:now};
+    lastWave=slot.wave;
+    region.classList.add('water-active');
   }
   function paintWater(now){
-    while(waves.length&&now-waves[0].born>=lifetime)waves.shift();
-    if(!waves.length){release();return}
-    const {w,h,dx,dy,pixels,flat,map,ctx,left,top}=surface,data=pixels.data;
-    data.set(flat);
-    for(const wave of waves){
-      const age=(now-wave.born)/lifetime;
-      const radius=7+95*(1-(1-age)**1.5),band=3.0+age*1.4;
-      const fade=Math.min(1,age*18)*(1-age)**1.2;
-      const outer=radius*1.15+band*4,cx=wave.x-left,cy=wave.y-top;
-      for(let j=Math.max(0,Math.floor((cy-outer)/dy));j<Math.min(h,Math.ceil((cy+outer)/dy));j++){
-        for(let i=Math.max(0,Math.floor((cx-outer)/dx));i<Math.min(w,Math.ceil((cx+outer)/dx));i++){
-          const rx=(i+.5)*dx-cx,ry=(j+.5)*dy-cy,r=Math.sqrt(rx*rx+ry*ry);
-          if(!r||Math.abs(r-radius)>radius*.14+band*5)continue;
-          const nx=rx/r,ny=ry/r,along=nx*wave.ux+ny*wave.uy,across=ny*wave.ux-nx*wave.uy;
-          const lobe=along*along-across*across,twist=across*(3-4*across*across);
-          const q=(r-radius*(1+.075*lobe+.038*twist))/band;
-          if(q< -5||q>3)continue;
-          // Opposed slopes at the crest and in its wake bend the underlying letters twice.
-          const wake=q+2.25+.32*twist;
-          const slope=(-q*Math.exp(-.5*q*q)+.55*wake*Math.exp(-.76*wake*wake))*fade;
-          const k=4*(j*w+i);
-          data[k]+=172*slope*nx;data[k+1]+=172*slope*ny;
-          const sun=-.58*nx-.81*ny;
-          const facets=.70+.30*Math.cos(8*along+4*twist+2.3*age);
-          const key=(.14+.86*Math.max(0,sun)**1.6)*facets;
-          const glint=116*key*Math.exp(-3.2*(q+.28)**2);
-          const caustic=63*(.20+.80*Math.max(0,-sun))*facets*Math.exp(-2.2*wake*wake);
-          const shadow=64*(.45+.55*Math.abs(sun))*Math.exp(-1.3*(q-.87)**2);
-          data[k+2]+=(glint+caustic-shadow)*fade;
-        }
-      }
+    let active=false;
+    for(const slot of slots){
+      if(!slot.wave)continue;
+      const {x,y,born}=slot.wave,age=Math.max(0,(now-born)/lifetime);
+      if(age>=1){retire(slot);continue}
+      active=true;
+      const radius=7+95*(1-(1-age)**1.5);
+      const side=radius*224/80;
+      slot.image.setAttribute('x',x-side/2);slot.image.setAttribute('y',y-side/2);
+      slot.image.setAttribute('width',side);slot.image.setAttribute('height',side);
+      slot.alpha.setAttribute('slope',Math.min(1,age*18)*(1-age)**1.2);
     }
-    ctx.putImageData(pixels,0,0);field.setAttribute('href',map.toDataURL());region.classList.add('water-active');
+    if(!active&&lastWave){
+      lastWave=null;region.classList.remove('water-active');
+    }
+    return active;
   }
   function render(now){
     frame=0;if(!allowed()){stop();return}
     drawRain(now);
-    if(now-lastPaint>=1000/30-1){
-      if(surface)paintWater(now);
-      lastPaint=now;
-    }
-    if(emitter||streams.length||surface)frame=requestAnimationFrame(render);
+    const moving=paintWater(now);
+    if(emitter||streams.length||moving)frame=requestAnimationFrame(render);
   }
   function track(e){
     if(e.pointerType!=='mouse'||e.buttons||!allowed()||e.clientX>=document.documentElement.clientWidth){emitter=null;return}
@@ -589,7 +599,8 @@ function installWater(){
     stop();
     if(!paused&&e.detail&&e.pointerType==='mouse')track(e);
   });
-  motion.addEventListener('change',stop);finePointer.addEventListener('change',stop);
+  function preferencesChanged(){stop();prepareProfiles()}
+  motion.addEventListener('change',preferencesChanged);finePointer.addEventListener('change',preferencesChanged);
 }
 installWater();
 // Dotted land mask sampled from Natural Earth 1:110m land (public domain).
