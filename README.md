@@ -1,4 +1,4 @@
-<h1 align="center">noCensorSpeak</h1>
+<h1 align="center">noCensorSpeak [part of noCensorPlay utilities]</h1>
 
 <p align="center"><strong>Encrypted P2P voice chat and LAN gaming over the internet</strong></p>
 
