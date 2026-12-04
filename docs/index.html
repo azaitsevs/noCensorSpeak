@@ -230,7 +230,8 @@
       body {cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Cpath d='M3 2 6 22 11 15 18 13Z' fill='%2379fff1' stroke='%230d2330' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='m11 16 4 7' stroke='%23e3b9ff' stroke-width='2.5'/%3E%3C/svg%3E") 3 2,auto}
       a,button,summary {cursor:pointer}
     }
-    @media (prefers-reduced-motion:reduce),(hover:none),(pointer:coarse){.broadcast.water-active{filter:none}.code-rain{display:none}}
+    @media (prefers-reduced-motion:reduce){.broadcast.water-active{filter:none}}
+    @media (prefers-reduced-motion:reduce),(hover:none),(pointer:coarse){.code-rain{display:none}}
   </style>
 </head>
 <body>
@@ -241,11 +242,7 @@
     <feImage id="wave-a-down" width="0" height="0" preserveAspectRatio="none" result="firstDown"/>
     <feMerge result="first"><feMergeNode in="firstUp"/><feMergeNode in="firstDown"/></feMerge>
     <feComponentTransfer in="first" result="firstFaded"><feFuncA type="linear" slope="0"/></feComponentTransfer>
-    <feImage id="wave-b-up" width="0" height="0" preserveAspectRatio="none" result="secondUp"/>
-    <feImage id="wave-b-down" width="0" height="0" preserveAspectRatio="none" result="secondDown"/>
-    <feMerge result="second"><feMergeNode in="secondUp"/><feMergeNode in="secondDown"/></feMerge>
-    <feComponentTransfer in="second" result="secondFaded"><feFuncA type="linear" slope="0"/></feComponentTransfer>
-    <feMerge result="normals"><feMergeNode in="flat"/><feMergeNode in="firstFaded"/><feMergeNode in="secondFaded"/></feMerge>
+    <feMerge result="normals"><feMergeNode in="flat"/><feMergeNode in="firstFaded"/></feMerge>
     <feDisplacementMap in="SourceGraphic" in2="normals" scale="10" xChannelSelector="R" yChannelSelector="G" result="bent"/>
     <feColorMatrix in="normals" type="matrix" values="0 0 0 0 .15  0 0 0 0 .09  0 0 0 0 .28  0 0 -1.6 0 .80" result="shade"/>
     <feBlend in="bent" in2="shade" mode="multiply" result="trough"/>
@@ -493,19 +490,16 @@ function installWater(){
     }
   }
 
-  const allowed=()=>finePointer.matches&&!motion.matches&&!paused&&!document.hidden;
+  const allowed=()=>!motion.matches&&!paused&&!document.hidden;
   const lifetime=2400;
-  const slots=['wave-a','wave-b'].map(id=>({
-    up:document.getElementById(id+'-up'),down:document.getElementById(id+'-down'),
-    alpha:document.querySelector('#water-refraction feComponentTransfer[in="'+(id==='wave-a'?'first':'second')+'"] feFuncA'),
-    wave:null
-  }));
-  let frame=0,lastWave=null;
+  const upFront=document.getElementById('wave-a-up'),downFront=document.getElementById('wave-a-down');
+  const opacity=document.querySelector('#water-refraction feFuncA');
+  let frame=0,timer=0,inView=false,wave=null;
 
   // A cross-section of wind-driven water: long open crests with shorter ripples
   // in their wake. Red/green bend the image; blue carries signed reflected light.
   function prepareProfiles(){
-    if(!waterSupported||!finePointer.matches||motion.matches||slots[0].up.hasAttribute('href'))return;
+    if(upFront.hasAttribute('href'))return;
     const map=document.createElement('canvas'),width=640,height=144;
     map.width=width;map.height=height;
     const ctx=map.getContext('2d');
@@ -524,7 +518,7 @@ function installWater(){
         const sheen=(2+35*facet)*Math.exp(-((crest+.44)**2)*7)
           +(1+10*(1-facet))*Math.exp(-((tail-.15)**2)*3);
         const shade=18*Math.exp(-((wake-.45)**2)*1.5);
-        // Keep spaces between crests transparent when independent waves cross.
+        // Let the original scene show through the spaces between crests.
         const alpha=Math.min(1,Math.abs(slope)*5+Math.abs(sheen-shade)/12);
         const k=(y*width+x)*4,j=((height-1-y)*width+x)*4;
         down.data[k]=up.data[j]=128-122*tilt*slope;
@@ -533,72 +527,59 @@ function installWater(){
         down.data[k+3]=up.data[j+3]=255*alpha;
       }
     }
-    for(const [key,pixels] of [['up',up],['down',down]]){
+    for(const [front,pixels] of [[upFront,up],[downFront,down]]){
       ctx.putImageData(pixels,0,0);
-      const texture=map.toDataURL();
-      for(const slot of slots)slot[key].setAttribute('href',texture);
+      front.setAttribute('href',map.toDataURL());
     }
   }
-  prepareProfiles();
-
-  function retire(slot){
-    slot.wave=null;slot.alpha.setAttribute('slope','0');
-    slot.up.setAttribute('width','0');slot.down.setAttribute('width','0');
-  }
-  function stop(){
-    cancelAnimationFrame(frame);frame=0;lastWave=null;
-    for(const slot of slots)if(slot.wave)retire(slot);
+  function clearWater(){
+    clearTimeout(timer);timer=0;wave=null;
     region.classList.remove('water-active');
+  }
+  function clearRain(){
     emitter=null;nextDrop=0;streams.length=0;rain.replaceChildren();
   }
-  function disturb(e){
-    if(!waterSupported||!region.contains(e.target))return;
+  function scheduleWater(delay){
+    if(waterSupported&&inView&&allowed()&&!wave&&!timer)timer=setTimeout(startWater,delay);
+  }
+  function startWater(){
+    timer=0;
+    if(!inView||!allowed())return;
     const box=region.getBoundingClientRect(),now=performance.now();
-    const x=e.clientX-box.left,y=e.clientY-box.top;
     if(!box.width||!box.height)return;
-    if(lastWave&&now-lastWave.born<lifetime&&
-      (now-lastWave.born<780||Math.hypot(x-lastWave.x,y-lastWave.y)<70))return;
-    const slot=slots.find(s=>!s.wave||now-s.wave.born>=lifetime);
-    if(!slot||!slot.up.hasAttribute('href'))return;
+    prepareProfiles();
+    if(!upFront.hasAttribute('href'))return;
+    const x=box.width*Math.random(),y=box.height*(.25+.5*Math.random());
     const band=Math.max(110,Math.min(205,box.height*.27));
-    slot.wave={x,y,born:now,band,travel:Math.max(y,box.height-y)+band*.5};
-    for(const front of [slot.up,slot.down]){
-      const shift=front===slot.up ? .065 : .15;
+    wave={y,born:now,band,travel:Math.max(y,box.height-y)+band*.5};
+    for(const front of [upFront,downFront]){
+      const shift=front===upFront ? .065 : .15;
       front.setAttribute('x',-shift*box.width-.45*x);
       front.setAttribute('width',1.65*box.width);
       front.setAttribute('height',band);
     }
-    lastWave=slot.wave;
+    paintWater(now);
     region.classList.add('water-active');
+    if(!frame)frame=requestAnimationFrame(render);
   }
   function paintWater(now){
-    let active=false;
-    for(const slot of slots){
-      if(!slot.wave)continue;
-      const {y,born,band,travel}=slot.wave,age=Math.max(0,(now-born)/lifetime);
-      if(age>=1){retire(slot);continue}
-      active=true;
-      const distance=travel*age;
-      slot.up.setAttribute('y',y-band/2-distance);
-      slot.down.setAttribute('y',y-band/2+distance);
-      const edge=Math.min(1,age/.13,(1-age)/.19);
-      slot.alpha.setAttribute('slope',edge*edge*(3-2*edge)*(1-.32*age));
-    }
-    if(!active&&lastWave){
-      lastWave=null;region.classList.remove('water-active');
-    }
-    return active;
+    const {y,born,band,travel}=wave,age=Math.max(0,(now-born)/lifetime);
+    if(age>=1){clearWater();scheduleWater(4000+3000*Math.random());return}
+    const distance=travel*age;
+    upFront.setAttribute('y',y-band/2-distance);
+    downFront.setAttribute('y',y-band/2+distance);
+    const edge=Math.min(1,age/.13,(1-age)/.19);
+    opacity.setAttribute('slope',edge*edge*(3-2*edge)*(1-.32*age));
   }
   function render(now){
-    frame=0;if(!allowed()){stop();return}
+    frame=0;if(!allowed()){clearWater();clearRain();return}
     drawRain(now);
-    const moving=paintWater(now);
-    if(emitter||streams.length||moving)frame=requestAnimationFrame(render);
+    if(wave)paintWater(now);
+    if(emitter||streams.length||wave)frame=requestAnimationFrame(render);
   }
   function track(e){
-    if(e.pointerType!=='mouse'||e.buttons||!allowed()||e.clientX>=document.documentElement.clientWidth){emitter=null;return}
+    if(e.pointerType!=='mouse'||e.buttons||!finePointer.matches||!allowed()||e.clientX>=document.documentElement.clientWidth){emitter=null;return}
     emitter={x:e.clientX,y:e.clientY};
-    disturb(e);
     if(!frame)frame=requestAnimationFrame(render);
   }
   document.addEventListener('pointermove',track,{passive:true});
@@ -606,14 +587,24 @@ function installWater(){
   document.addEventListener('pointerout',e=>{if(!e.relatedTarget)emitter=null});
   document.addEventListener('pointerdown',()=>{emitter=null},{passive:true});
   document.addEventListener('pointerup',track,{passive:true});
-  window.addEventListener('blur',stop);window.addEventListener('resize',stop);
-  window.addEventListener('pagehide',stop);document.addEventListener('visibilitychange',stop);
+  function sync(){
+    cancelAnimationFrame(frame);frame=0;clearRain();clearWater();scheduleWater(1500);
+  }
+  new IntersectionObserver(([entry])=>{
+    inView=entry.isIntersecting;
+    if(inView)scheduleWater(1500);else clearWater();
+  }).observe(region);
+  window.addEventListener('blur',clearRain);window.addEventListener('resize',sync);
+  window.addEventListener('pagehide',()=>{inView=false;sync()});
+  window.addEventListener('pageshow',()=>{
+    const box=region.getBoundingClientRect();inView=box.top<innerHeight&&box.bottom>0;sync();
+  });
+  document.addEventListener('visibilitychange',sync);
   pauseButton.addEventListener('click',e=>{
-    stop();
+    sync();
     if(!paused&&e.detail&&e.pointerType==='mouse')track(e);
   });
-  function preferencesChanged(){stop();prepareProfiles()}
-  motion.addEventListener('change',preferencesChanged);finePointer.addEventListener('change',preferencesChanged);
+  motion.addEventListener('change',sync);finePointer.addEventListener('change',clearRain);
 }
 installWater();
 // Dotted land mask sampled from Natural Earth 1:110m land (public domain).
