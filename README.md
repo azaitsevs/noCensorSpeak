@@ -28,6 +28,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/azaitsevs/noCensorSpeak/actions/workflows/windows-build.yml">Windows builds and public logs</a> &nbsp;·&nbsp; <a href="#verify-windows">Verify a download</a>
+</p>
+
+<p align="center">
   <img src="./assets/divider.svg" alt="" width="100%" />
 </p>
 
@@ -178,6 +182,22 @@ The first launch uses English. Open Settings → Profile → Language to switch 
 
 - **11 UI Languages:** English · 简体中文 (Simplified Chinese) · हिन्दी (Hindi) · Español · العربية (Arabic) · Français · বাংলা (Bengali) · Português (Brasil) · Bahasa Indonesia · اردو (Urdu) · Русский.
 - **Hotkeys:** Push-to-Talk: A–Z or Space on Windows (Settings → Audio) · Default manual UDP port: 47000 (Network tab) · Router auto-mapping: NAT-PMP / PCP · Config: %APPDATA%\noCensorSpeak\config.toml
+
+<details>
+  <summary><strong><a id="verify-windows"></a>Download & verify the Windows build</strong></summary>
+
+Open a successful [Windows build](https://github.com/azaitsevs/noCensorSpeak/actions/workflows/windows-build.yml), select the artifact under **Artifacts** and extract the ZIP. GitHub requires sign-in for artifact downloads. The archive contains the EXE and `SHA256SUMS.txt`. The **attest** job summary also shows the SHA-256 and source commit.
+
+In PowerShell, run these commands next to the extracted EXE. The second command uses GitHub CLI to check the file against the signed build record for this workflow.
+
+```powershell
+Get-FileHash .\noCensorSpeak.exe -Algorithm SHA256
+gh attestation verify .\noCensorSpeak.exe --repo azaitsevs/noCensorSpeak --signer-workflow azaitsevs/noCensorSpeak/.github/workflows/windows-build.yml --deny-self-hosted-runners
+```
+
+For a particular build, append `--source-digest` followed by the full commit SHA shown in the run. Release v0.2.9 predates this workflow. For future releases, publish the exact EXE and checksum from the successful tag build. Provenance identifies what produced the file. Antivirus scanning and source review assess different risks.
+
+</details>
 
 <details>
   <summary><strong>Authorized builds on Windows</strong></summary>

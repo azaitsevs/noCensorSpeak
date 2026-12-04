@@ -28,6 +28,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/azaitsevs/noCensorSpeak/actions/workflows/windows-build.yml">Windows 构建和公开日志</a> &nbsp;·&nbsp; <a href="#verify-windows">验证下载的 EXE</a>
+</p>
+
+<p align="center">
   <img src="./assets/divider.svg" alt="" width="100%" />
 </p>
 
@@ -178,6 +182,22 @@ noCensorSpeak 0.2.9 是专为 Windows x64 小团队打造的轻量语音房客�
 
 - **11 种界面语言：** English · 简体中文 (Simplified Chinese) · हिन्दी (Hindi) · Español · العربية (Arabic) · Français · বাংলা (Bengali) · Português (Brasil) · Bahasa Indonesia · اردو (Urdu) · Русский.
 - **快捷键：** 按键通话：Windows 支持 A–Z 或空格键（Settings → Audio）· 默认手动 UDP 端口：47000（Network 标签页）· 路由器自动端口映射：NAT-PMP / PCP · 配置文件：%APPDATA%\noCensorSpeak\config.toml
+
+<details>
+  <summary><strong><a id="verify-windows"></a>下载并验证 Windows 构建</strong></summary>
+
+打开一次成功的 [Windows build](https://github.com/azaitsevs/noCensorSpeak/actions/workflows/windows-build.yml)，在 **Artifacts** 中下载并解压 ZIP。下载构建产物需要登录 GitHub。压缩包中包含 EXE 和 `SHA256SUMS.txt`。**attest** 任务摘要也会列出 SHA-256 和源代码提交。
+
+在解压后的 EXE 所在目录中打开 PowerShell 并运行以下命令。第二条命令使用 GitHub CLI 对照该工作流的签名构建证明验证文件。
+
+```powershell
+Get-FileHash .\noCensorSpeak.exe -Algorithm SHA256
+gh attestation verify .\noCensorSpeak.exe --repo azaitsevs/noCensorSpeak --signer-workflow azaitsevs/noCensorSpeak/.github/workflows/windows-build.yml --deny-self-hosted-runners
+```
+
+要验证特定构建，请在第二条命令后添加 `--source-digest` 和此次运行对应的完整提交 SHA。v0.2.9 发布时尚无此工作流。后续发布应直接使用对应标签构建生成的 EXE 和校验文件。构建证明可以确认文件来源，安全性仍需单独评估。
+
+</details>
 
 <details>
   <summary><strong>经权利人授权的 Windows 构建</strong></summary>

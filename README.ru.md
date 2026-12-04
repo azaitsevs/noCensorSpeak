@@ -28,6 +28,10 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/azaitsevs/noCensorSpeak/actions/workflows/windows-build.yml">Сборки Windows и журналы</a> &nbsp;·&nbsp; <a href="#verify-windows">Проверить скачанный EXE</a>
+</p>
+
+<p align="center">
   <img src="./assets/divider.svg" alt="" width="100%" />
 </p>
 
@@ -178,6 +182,22 @@ noCensorSpeak 0.2.9 — голосовые комнаты для небольш�
 
 - **11 языков интерфейса:** English · 简体中文 (Simplified Chinese) · हिन्दी (Hindi) · Español · العربية (Arabic) · Français · বাংলা (Bengali) · Português (Brasil) · Bahasa Indonesia · اردو (Urdu) · Русский.
 - **Горячие клавиши:** Push-to-Talk: любая клавиша A–Z или пробел (Space) в Settings → Audio · Ручной порт UDP по умолчанию: 47000 (вкладка Network) · Автопроброс роутера: NAT-PMP / PCP · Профиль: %APPDATA%\noCensorSpeak\config.toml
+
+<details>
+  <summary><strong><a id="verify-windows"></a>Скачать и проверить сборку Windows</strong></summary>
+
+Откройте успешный запуск [Windows build](https://github.com/azaitsevs/noCensorSpeak/actions/workflows/windows-build.yml), выберите архив в разделе **Artifacts** и распакуйте его. Для скачивания архива нужен вход в GitHub. Внутри находятся EXE и `SHA256SUMS.txt`. В сводке задания **attest** также указаны SHA-256 и коммит исходников.
+
+Выполните команды в PowerShell рядом с распакованным EXE. Вторая команда через GitHub CLI проверит файл по подписанным сведениям об этой сборке.
+
+```powershell
+Get-FileHash .\noCensorSpeak.exe -Algorithm SHA256
+gh attestation verify .\noCensorSpeak.exe --repo azaitsevs/noCensorSpeak --signer-workflow azaitsevs/noCensorSpeak/.github/workflows/windows-build.yml --deny-self-hosted-runners
+```
+
+Для проверки конкретной сборки добавьте `--source-digest` и полный SHA коммита из журнала запуска. Релиз v0.2.9 вышел до появления этого процесса. Для следующих релизов берите EXE и контрольную сумму из успешной сборки соответствующего тега. Аттестация подтверждает происхождение файла. Оценка его безопасности требует отдельной проверки.
+
+</details>
 
 <details>
   <summary><strong>Сборка с разрешения правообладателя</strong></summary>
