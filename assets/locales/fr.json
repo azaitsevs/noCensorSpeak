@@ -248,7 +248,13 @@
   "Сообщение": "Message",
   "Отправить": "Envoyer",
   "Для чата создателю комнаты нужно обновить приложение.": "L’hôte doit mettre à jour l’application pour activer le chat.",
-  "Сообщения видны участникам с поддержкой чата и исчезнут при выходе.": "Les membres disposant du chat voient les messages. Votre historique est effacé à la sortie.",
   "Введите одну строку до 256 символов без управляющих знаков.": "Une seule ligne de 256 caractères maximum, sans caractères de contrôle.",
-  "Сообщение не отправлено. Повторите позже.": "Message non envoyé. Réessayez plus tard."
+  "Сообщение не отправлено. Повторите позже.": "Message non envoyé. Réessayez plus tard.",
+  "Новые участники увидят до 100 сообщений. История очистится при закрытии комнаты.": "Les nouveaux arrivants peuvent lire les 100 derniers messages. La fermeture du salon efface l’historique.",
+  "Проверить обновления": "Rechercher des mises à jour",
+  "Проверяем обновления…": "Recherche de mises à jour…",
+  "Установлена последняя версия.": "L’application est à jour.",
+  "Не удалось обновить приложение. Повторите позже.": "Échec de la mise à jour. Réessayez plus tard.",
+  "Обновление готово. Перезапуск после выхода из комнаты.": "Mise à jour prête. L’application redémarrera à la sortie du salon.",
+  "Установить обновление": "Installer la mise à jour"
 }

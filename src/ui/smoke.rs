@@ -59,6 +59,8 @@ impl Window {
         let mut window = Self {
             app: App {
                 #[cfg(windows)]
+                updates: Default::default(),
+                #[cfg(windows)]
                 tray: None,
                 cfg,
                 dirty: None,
@@ -814,8 +816,26 @@ fn enters_a_name_hosts_joins_and_leaves_a_room() {
     host.click("Отключить участника у меня");
     assert!(host.app.gains.values().any(|gain| *gain == 0.0));
 
+    // Do not tick the guest UI until the session itself has wiped its transcript.
+    let guest_chat = guest.app.chat.buffer.clone();
+    let host_chat = host.app.chat.buffer.clone();
+    {
+        let mut buffer = guest_chat.lock().unwrap();
+        assert_eq!(buffer.lines.len(), 2);
+        buffer.draft = "unsent draft".to_owned();
+    }
     host.show_label("Закрыть комнату", -280.0);
     host.click("Закрыть комнату");
+    let until = Instant::now() + Duration::from_secs(5);
+    while !guest_chat.lock().unwrap().closed && Instant::now() < until {
+        thread::sleep(Duration::from_millis(10));
+    }
+    for shared in [&guest_chat, &host_chat] {
+        let buffer = shared.lock().unwrap();
+        assert!(buffer.closed && buffer.lines.is_empty() && buffer.draft.is_empty());
+        assert_eq!(buffer.unread, 0);
+        assert!(buffer.editor.is_none());
+    }
     guest.wait_for(|window| window.label("Голосовые комнаты").is_some());
     let message =
         "Комната закрыта. Приглашение больше не действует.\nСоздатель комнаты — Хост smoke";

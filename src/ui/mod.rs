@@ -1,4 +1,6 @@
 mod chat;
+#[cfg(windows)]
+mod updates;
 mod game;
 mod home;
 mod licenses;
@@ -39,6 +41,8 @@ enum Page {
 type Replacement = Receiver<(Instance, Result<(), String>)>;
 
 pub struct App {
+    #[cfg(windows)]
+    updates: updates::Updates,
     #[cfg(windows)]
     tray: Option<crate::tray::Tray>,
     cfg: Config,
@@ -90,7 +94,7 @@ impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let ctx = &cc.egui_ctx;
         configure_style(ctx);
-        let icon = eframe::icon_data::from_png_bytes(crate::LOGO_UI).unwrap();
+        let icon = eframe::icon_data::from_png_bytes(crate::edition::logo(crate::LOGO_UI)).unwrap();
         let image = egui::ColorImage::from_rgba_unmultiplied(
             [icon.width as usize, icon.height as usize],
             &icon.rgba,
@@ -144,6 +148,8 @@ impl App {
         };
         i18n::use_language(cfg.language);
         Self {
+            #[cfg(windows)]
+            updates: updates::Updates::start(ctx),
             #[cfg(windows)]
             tray,
             cfg,
@@ -287,6 +293,7 @@ impl App {
         self.host = host;
         match Session::start(start, self.cfg.audio.clone(), ctx.clone()) {
             Ok(s) => {
+                self.chat.buffer = s.chat.clone();
                 self.session = Some(s);
                 self.page = Page::Connecting
             }
@@ -355,6 +362,13 @@ impl App {
                     }
                 }
                 Update::Room(Event::ChatAvailable(enabled)) => self.chat.available = enabled,
+                Update::Room(Event::ChatHistory(lines)) => {
+                    let mut chat = self.chat.buffer.lock().unwrap();
+                    if !chat.closed {
+                        chat.lines = lines;
+                        chat.unread = 0;
+                    }
+                }
                 Update::Room(Event::Chat(line)) => self.chat.receive(line, self.own),
                 Update::Room(Event::Members(list)) => {
                     self.activity
@@ -486,6 +500,8 @@ impl App {
                             }
                         });
                     });
+                    #[cfg(windows)]
+                    self.updates.banner(ui);
                 })
             });
     }
@@ -763,6 +779,7 @@ impl eframe::App for App {
         if let Some(tray) = &mut self.tray {
             tray.set_enabled(
                 !self.fatal
+                    && !crate::update::restarting()
                     && self.replacing.is_none()
                     && self
                         .instance
@@ -780,6 +797,8 @@ impl eframe::App for App {
                 self.send(Command::Ptt(held));
             }
         }
+        #[cfg(windows)]
+        self.update_release(ctx);
         self.top(ctx);
         if self.page == Page::Home
             && !self.settings

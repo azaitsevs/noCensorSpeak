@@ -248,7 +248,13 @@
   "Сообщение": "Pesan",
   "Отправить": "Kirim",
   "Для чата создателю комнаты нужно обновить приложение.": "Host perlu memperbarui aplikasi untuk mengaktifkan obrolan.",
-  "Сообщения видны участникам с поддержкой чата и исчезнут при выходе.": "Peserta yang mendukung obrolan bisa melihat pesan. Riwayat Anda dihapus saat keluar.",
   "Введите одну строку до 256 символов без управляющих знаков.": "Gunakan satu baris hingga 256 karakter tanpa karakter kontrol.",
-  "Сообщение не отправлено. Повторите позже.": "Pesan tidak terkirim. Coba lagi nanti."
+  "Сообщение не отправлено. Повторите позже.": "Pesan tidak terkirim. Coba lagi nanti.",
+  "Новые участники увидят до 100 сообщений. История очистится при закрытии комнаты.": "Anggota baru bisa melihat hingga 100 pesan terakhir. Riwayat dihapus saat ruang ditutup.",
+  "Проверить обновления": "Periksa pembaruan",
+  "Проверяем обновления…": "Memeriksa pembaruan…",
+  "Установлена последняя версия.": "Versi sudah terbaru.",
+  "Не удалось обновить приложение. Повторите позже.": "Pembaruan gagal. Coba lagi nanti.",
+  "Обновление готово. Перезапуск после выхода из комнаты.": "Pembaruan siap. Aplikasi akan dimulai ulang saat Anda keluar dari ruang.",
+  "Установить обновление": "Pasang pembaruan"
 }

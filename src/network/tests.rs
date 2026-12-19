@@ -902,7 +902,7 @@ impl LoadMeasurements {
 }
 
 #[test]
-fn chat_is_ordered_echoed_and_independent_of_voice_and_history() {
+fn chat_is_ordered_echoed_and_replayed_before_live_posts() {
     let (mut host, host_id, invite) = start_host(Ipv4Addr::LOCALHOST.into());
     let (mut first, first_id) = join("Гость", &invite);
     let (second, _) = join("Друг", &invite);
@@ -936,9 +936,53 @@ fn chat_is_ordered_echoed_and_independent_of_voice_and_history() {
     }
     let (late, _) = join("Later", &invite);
     assert!(host.send_chat("Hello".into()));
+    let history = until(&late, |event| match event {
+        Event::ChatHistory(lines) => Some(lines),
+        Event::Chat(_) => panic!("live post overtook the snapshot"),
+        Event::Closed(e) => panic!("history failed: {e}"),
+        _ => None,
+    });
+    assert_eq!(history.len(), posts.len());
+    for (line, text) in history.iter().zip(&posts) {
+        assert_eq!(&line.text, text);
+        assert_eq!(line.id, first_id);
+        assert_eq!(line.name, "Гость");
+    }
     for recipient in [&host, &first, &second, &late] {
         let got = receive(recipient);
         assert_eq!(got.id, host_id);
         assert_eq!(got.text, "Hello");
     }
+}
+
+#[test]
+fn full_history_is_bounded_and_stays_with_its_room() {
+    let (mut host, _, invite) = start_host(Ipv4Addr::LOCALHOST.into());
+    for i in 0..(CHAT_HISTORY + 4) {
+        // Feed the host without the interactive send throttle.
+        let text = format!("{i:03}{}", "🦊".repeat(253));
+        host.chat.blocking_send(text).unwrap();
+        until(&host, |event| matches!(event, Event::Chat(_)).then_some(()));
+    }
+    let history = |guest: &Network| {
+        until(guest, |event| match event {
+            Event::ChatHistory(lines) => Some(lines),
+            Event::Closed(e) => panic!("unexpected failure: {e}"),
+            _ => None,
+        })
+    };
+    let (late, _) = join("New", &invite);
+    let lines = history(&late);
+    assert_eq!(lines.len(), CHAT_HISTORY);
+    assert!(lines.front().unwrap().text.starts_with("004"));
+    assert!(lines.back().unwrap().text.starts_with("103"));
+    assert!(host.send_chat("live".into()));
+    until(&late, |event| {
+        matches!(event, Event::Chat(line) if line.text == "live").then_some(())
+    });
+    drop(host);
+    expect_room_closed(&late);
+    let (_new_host, _, new_invite) = start_host(Ipv4Addr::LOCALHOST.into());
+    let (fresh, _) = join("New", &new_invite);
+    assert!(history(&fresh).is_empty());
 }

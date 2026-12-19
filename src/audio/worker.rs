@@ -101,6 +101,7 @@ impl Worker {
             return;
         };
         let removed = std::mem::take(&mut controls.removed);
+        let cue = controls.cue.take();
         let settings = controls.clone();
         self.revision = shared.revision.load(Ordering::Acquire);
         drop(controls);
@@ -147,6 +148,9 @@ impl Worker {
         }
         for id in removed {
             self.mixer.clear_peer(id);
+        }
+        if let Some(cue) = cue.filter(|_| settings.accept_remote()) {
+            self.mixer.cues.start(cue, Instant::now());
         }
         self.settings = settings;
     }

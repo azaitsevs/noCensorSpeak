@@ -1,4 +1,8 @@
 noCensorSpeak · Компоненты сборки Windows x64
+Room event sounds adapted from Kenney, Interface Sounds 1.0 (CC0 1.0).
+https://kenney.nl/assets/interface-sounds  |  https://creativecommons.org/publicdomain/zero/1.0/
+Source samples: confirmation_001, switch_002, select_002, drop_002. Edited timing, pitch, envelopes and gain.
+
 Bundled relay modules nocensorspeak-route and nocensorspeak-overlay-relay — Apache-2.0 (relay/LICENSE). The Apache License 2.0 text is reproduced below with the dependency notices.
 
 ab_glyph 0.2.32 — Apache-2.0

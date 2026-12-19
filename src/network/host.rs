@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -94,6 +95,7 @@ pub(super) async fn run(
         deaf: local_state.deaf,
     };
     let mut room = Room {
+        history: VecDeque::new(),
         host,
         guests: Vec::with_capacity(MAX_MEMBERS - 1),
     };
@@ -425,11 +427,13 @@ fn new_id(taken: impl Fn(u64) -> bool) -> Result<u64, String> {
 }
 
 struct Room {
+    history: VecDeque<super::ChatLine>,
     host: Member,
     guests: Vec<Peer>,
 }
 
 struct Peer {
+    history: bool,
     chat: Option<mpsc::Sender<super::ChatLine>>,
     member: Member,
     connection: Connection,
@@ -444,7 +448,7 @@ impl Room {
         channels.ui.publish(members);
     }
 
-    fn chat(&self, id: u64, text: String, ui: &mut super::UiEvents) {
+    fn chat(&mut self, id: u64, text: String, ui: &mut super::UiEvents) {
         // Only the host assigns the sender identity. Echo back to the author as confirmation.
         let Some(author) = std::iter::once(&self.host)
             .chain(self.guests.iter().map(|p| &p.member))
@@ -457,6 +461,13 @@ impl Room {
             name: author.name.clone(),
             text,
         };
+        // Older clients were promised live-only chat. Never replay their messages.
+        if id == self.host.id || self.guests.iter().any(|p| p.member.id == id && p.history) {
+            if self.history.len() == super::CHAT_HISTORY {
+                self.history.pop_front();
+            }
+            self.history.push_back(line.clone());
+        }
         for peer in &self.guests {
             if let Some(tx) = &peer.chat {
                 // A slow reader must not stall voice or the rest of the room.
@@ -470,6 +481,7 @@ impl Room {
         match request {
             PeerControl::Admit {
                 chat,
+                history,
                 name,
                 state,
                 connection,
@@ -489,10 +501,16 @@ impl Room {
                     let _ = response.send(Err(Reject::Unavailable));
                     return false;
                 };
-                if response.send(Ok(id)).is_err() {
+                // Snapshot and subscribe in one host turn, before processing another post.
+                let accepted = Admission {
+                    id,
+                    history: history.then(|| self.history.clone()),
+                };
+                if response.send(Ok(accepted)).is_err() {
                     return false;
                 }
                 self.guests.push(Peer {
+                    history,
                     chat,
                     member: Member {
                         id,
@@ -551,13 +569,19 @@ impl Room {
     }
 }
 
+struct Admission {
+    id: u64,
+    history: Option<VecDeque<super::ChatLine>>,
+}
+
 enum PeerControl {
     Admit {
         chat: Option<mpsc::Sender<super::ChatLine>>,
         name: String,
         state: State,
         connection: Connection,
-        response: oneshot::Sender<Result<u64, Reject>>,
+        history: bool,
+        response: oneshot::Sender<Result<Admission, Reject>>,
     },
     Chat {
         id: u64,
@@ -603,7 +627,8 @@ async fn run_peer(
     )
     .await;
     drop(permit);
-    if let Ok(Some((id, send, recv))) = admitted {
+    if let Ok(Some((admission, send, recv))) = admitted {
+        let id = admission.id;
         let PeerChannels {
             roster,
             closing,
@@ -616,7 +641,7 @@ async fn run_peer(
         transport::enable_game_streams(&connection, true);
         let code = tokio::select! {
             code = read_control(id, recv, control, supports_chat) => code,
-            code = write_roster(id, send, roster, closing, chat) => code,
+            code = write_roster(admission, send, roster, closing, chat) => code,
             _ = receive_voice(id, &connection, voice) => protocol::LEFT,
             _ = async {
                 game_proxy::serve_peer(connection.clone(), game).await;
@@ -635,7 +660,7 @@ async fn admit(
     connection: &Connection,
     channels: &PeerChannels,
     chat: Option<mpsc::Sender<super::ChatLine>>,
-) -> Option<(u64, SendStream, RecvStream)> {
+) -> Option<(Admission, SendStream, RecvStream)> {
     let (mut send, mut recv) = connection.accept_bi().await.ok()?;
     let requested = protocol::read(&mut recv).await;
     let response = match requested {
@@ -657,6 +682,7 @@ async fn admit(
                 channels
                     .control
                     .send(PeerControl::Admit {
+                        history: transport::supports_history(connection),
                         chat,
                         name,
                         state,
@@ -673,7 +699,7 @@ async fn admit(
         _ => Err(Reject::Invalid),
     };
     match response {
-        Ok(id) => Some((id, send, recv)),
+        Ok(admission) => Some((admission, send, recv)),
         Err(reason) => {
             send_final_control(&mut send, Control::Rejected(reason)).await;
             None
@@ -712,12 +738,13 @@ async fn read_control(
 }
 
 async fn write_roster(
-    id: u64,
+    admission: Admission,
     mut send: SendStream,
     mut roster: watch::Receiver<Vec<Member>>,
     mut closing: watch::Receiver<bool>,
     mut chat: mpsc::Receiver<super::ChatLine>,
 ) -> quinn::VarInt {
+    let Admission { id, history } = admission;
     if protocol::write(&mut send, &Control::Accepted(id))
         .await
         .is_err()
@@ -732,6 +759,7 @@ async fn write_roster(
         }
     }
     let mut initial = true;
+    let mut replay = history;
     loop {
         if *closing.borrow() {
             send_final_control(&mut send, Control::RoomClosed).await;
@@ -751,6 +779,25 @@ async fn write_roster(
         };
         if protocol::write(&mut send, &message).await.is_err() {
             return protocol::LEFT;
+        }
+        if let Some(lines) = replay.take() {
+            if protocol::write(&mut send, &Control::ChatHistoryStart(lines.len() as u8))
+                .await
+                .is_err()
+            {
+                return protocol::LEFT;
+            }
+            for line in lines {
+                if *closing.borrow() {
+                    break;
+                }
+                if protocol::write(&mut send, &Control::ChatDelivery(line))
+                    .await
+                    .is_err()
+                {
+                    return protocol::LEFT;
+                }
+            }
         }
     }
 }

@@ -77,8 +77,16 @@ pub struct ChatLine {
     pub text: String,
 }
 
+impl Drop for ChatLine {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.text.zeroize();
+    }
+}
+
 pub enum Event {
     Chat(ChatLine),
+    ChatHistory(VecDeque<ChatLine>),
     ChatAvailable(bool),
     Connecting(&'static str),
     Ready {
@@ -359,6 +367,7 @@ struct UiEvents {
     roster: Option<Vec<Member>>,
     route: VecDeque<Event>,
     chat: VecDeque<ChatLine>,
+    history: Option<VecDeque<ChatLine>>,
     game: Option<GameStatus>,
     last_rtt_ms: Option<u32>,
 }
@@ -370,6 +379,7 @@ impl UiEvents {
             roster: None,
             route: VecDeque::new(),
             chat: VecDeque::new(),
+            history: None,
             game: None,
             last_rtt_ms: None,
         }
@@ -402,6 +412,7 @@ impl UiEvents {
             || !self.route.is_empty()
             || self.game.is_some()
             || !self.chat.is_empty()
+            || self.history.is_some()
     }
 
     fn route_changed(&mut self, invite: String, route: DirectRoute) {
@@ -447,6 +458,14 @@ impl UiEvents {
                 self.sender.try_send(Event::Game(status))
             {
                 self.game = Some(status);
+            }
+        }
+        if let Some(lines) = self.history.take() {
+            if let Err(TrySendError::Full(Event::ChatHistory(lines))) =
+                self.sender.try_send(Event::ChatHistory(lines))
+            {
+                self.history = Some(lines);
+                return;
             }
         }
         while let Some(line) = self.chat.pop_front() {

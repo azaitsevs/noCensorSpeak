@@ -33,6 +33,18 @@ const NIN_KEYSELECT: u32 = NIN_SELECT | NINF_KEY;
 
 pub struct Tray(Rc<State>);
 
+fn local_icon(width: i32, height: i32) -> Option<HICON> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::CreateIconFromResourceEx;
+    if !crate::edition::managed() { return None; }
+    let bytes = crate::edition::logo(&[]);
+    if bytes.is_empty() { return None; }
+    // A PNG is a supported Windows icon resource. Keep the public multi-size icon as fallback.
+    let handle = unsafe {
+        CreateIconFromResourceEx(bytes.as_ptr(), bytes.len() as u32, 1, 0x00030000, width, height, 0)
+    };
+    (!handle.is_null()).then_some(handle)
+}
+
 /// Replaces the single-bitmap window icon with the multi-size icon embedded in
 /// the executable, so the taskbar and Alt+Tab use the frame drawn for their size.
 pub fn install_window_icon(hwnd: HWND) -> io::Result<()> {
@@ -41,6 +53,7 @@ pub fn install_window_icon(hwnd: HWND) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     let load = |cx: i32, cy: i32| unsafe {
+        if let Some(custom) = local_icon(cx,cy) { return custom; }
         LoadImageW(
             module,
             ICON_RESOURCE_ID as *const u16,
@@ -85,14 +98,14 @@ impl Tray {
             return Err(io::Error::last_os_error());
         }
         let icon = unsafe {
-            LoadImageW(
+            local_icon(GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON)).unwrap_or_else(|| LoadImageW(
                 module,
                 ICON_RESOURCE_ID as *const u16,
                 IMAGE_ICON,
                 GetSystemMetrics(SM_CXSMICON),
                 GetSystemMetrics(SM_CYSMICON),
                 0,
-            )
+            ))
         };
         if icon.is_null() {
             return Err(io::Error::last_os_error());
@@ -195,7 +208,7 @@ impl State {
         data.uCallbackMessage = WM_TRAY_ICON;
         data.hIcon = self.icon;
         let mut tip = [0; 128];
-        for (unit, ch) in tip.iter_mut().zip("noCensorSpeak".encode_utf16()) {
+        for (unit, ch) in tip.iter_mut().zip(crate::edition::name().encode_utf16()) {
             *unit = ch;
         }
         data.szTip = tip;
@@ -277,7 +290,7 @@ impl State {
             let menu = CreatePopupMenu();
             let mut selected = 0;
             if !menu.is_null() {
-                let open: Vec<u16> = crate::i18n::tr("Открыть noCensorSpeak").encode_utf16().chain([0]).collect();
+                let open: Vec<u16> = crate::edition::label(crate::i18n::tr("Открыть noCensorSpeak")).encode_utf16().chain([0]).collect();
                 let quit: Vec<u16> = crate::i18n::tr("Выйти").encode_utf16().chain([0]).collect();
                 if AppendMenuW(menu, MF_STRING, OPEN as usize, open.as_ptr()) != 0
                     && AppendMenuW(menu, MF_STRING, QUIT as usize, quit.as_ptr()) != 0

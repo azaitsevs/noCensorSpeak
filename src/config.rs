@@ -19,7 +19,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            language: crate::i18n::Language::default(),
+            language: if crate::edition::managed() { crate::i18n::Language::Russian } else { crate::i18n::Language::default() },
             username: String::new(),
             audio: AudioSettings::default(),
             port: 47000,
@@ -30,7 +30,7 @@ impl Default for Config {
 
 pub(crate) fn location() -> io::Result<PathBuf> {
     BaseDirs::new()
-        .map(|d| d.config_dir().join("noCensorSpeak").join("config.toml"))
+        .map(|d| d.config_dir().join(crate::edition::name()).join("config.toml"))
         .ok_or_else(|| io::Error::other("Не удалось найти папку настроек"))
 }
 
@@ -43,7 +43,12 @@ impl Config {
     fn read_at(path: &Path) -> Result<Self, String> {
         match fs::read_to_string(path) {
             Ok(text) => {
-                toml::from_str(&text).map_err(|_| "Не удалось прочитать настройки профиля".into())
+                toml::from_str::<Self>(&text).map(|mut cfg| {
+                    if crate::edition::managed() && !text.lines().any(|line| line.trim_start().starts_with("language")) {
+                        cfg.language = crate::i18n::Language::Russian;
+                    }
+                    cfg
+                }).map_err(|_| "Не удалось прочитать настройки профиля".into())
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(_) => Err("Не удалось открыть настройки профиля".into()),

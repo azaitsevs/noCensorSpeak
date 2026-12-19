@@ -54,7 +54,38 @@ pub enum Update {
     },
 }
 
+/// Shared so a terminated session can erase the transcript even while the window is hidden.
+#[derive(Default)]
+pub(crate) struct ChatBuffer {
+    pub lines: VecDeque<network::ChatLine>,
+    pub draft: String,
+    pub unread: usize,
+    pub editor: Option<egui::Id>,
+    pub closed: bool,
+}
+
+impl ChatBuffer {
+    pub fn clear(&mut self, ctx: &egui::Context) {
+        use zeroize::Zeroize;
+        self.closed = true;
+        self.lines.clear();
+        self.draft.zeroize();
+        self.unread = 0;
+        if let Some(editor) = self.editor.take() {
+            ctx.data_mut(|data| data.remove::<egui::text_edit::TextEditState>(editor));
+        }
+    }
+}
+
+impl Drop for ChatBuffer {
+    fn drop(&mut self) {
+        use zeroize::Zeroize;
+        self.draft.zeroize();
+    }
+}
+
 pub struct Session {
+    pub(crate) chat: Arc<Mutex<ChatBuffer>>,
     events: Arc<Mutex<VecDeque<Update>>>,
     tx: Sender<Command>,
     typing: bool,
@@ -70,12 +101,31 @@ impl Session {
         let (tx, commands) = mpsc::channel();
         let events = Arc::new(Mutex::new(VecDeque::new()));
         let updates = Arc::clone(&events);
+        let chat = Arc::new(Mutex::new(ChatBuffer::default()));
+        let transcript = chat.clone();
         let worker = thread::Builder::new()
             .name("voice-session".into())
             .spawn(move || {
                 let emit = |event| {
+                    let closed = matches!(
+                        event,
+                        Update::Room(network::Event::RoomClosed | network::Event::Closed(_))
+                    );
+                    if closed {
+                        transcript.lock().unwrap().clear(&ctx);
+                    }
                     let mut pending = updates.lock().unwrap();
-                    let wake = pending.is_empty();
+                    let wake = pending.is_empty() || closed;
+                    if closed || matches!(event, Update::Room(network::Event::ChatHistory(_))) {
+                        pending.retain(|update| {
+                            !matches!(
+                                update,
+                                Update::Room(
+                                    network::Event::Chat(_) | network::Event::ChatHistory(_)
+                                )
+                            )
+                        });
+                    }
                     // Chat is ordered. Do not coalesce it with other lines while minimized.
                     if matches!(event, Update::Room(network::Event::Chat(_))) {
                         let is_chat =
@@ -143,10 +193,12 @@ impl Session {
                     }
                 };
                 run(net, settings, commands, emit, audio::notify_room_closed);
+                transcript.lock().unwrap().clear(&ctx);
             })
             .map_err(|_| "Не удалось запустить голосовую сессию".to_owned())?;
         Ok(Self {
             events,
+            chat,
             tx,
             typing: false,
             worker: Some(worker),
@@ -197,6 +249,40 @@ fn ptt_held(_: &str, focused: bool) -> bool {
     focused
 }
 
+fn state_cue(before: (bool, bool), after: (bool, bool)) -> Option<audio::Cue> {
+    use audio::Cue::*;
+    if before.1 != after.1 {
+        Some(if after.1 { AudioOff } else { AudioOn })
+    } else if before.0 != after.0 {
+        Some(if after.0 { MicOff } else { MicOn })
+    } else {
+        None
+    }
+}
+
+// Ignore the initial roster and the local echo of our own switches.
+fn member_cue(old: &[network::Member], new: &[network::Member], own: u64) -> Option<audio::Cue> {
+    if old.is_empty() {
+        return None;
+    }
+    if new
+        .iter()
+        .any(|m| m.id != own && !old.iter().any(|prior| prior.id == m.id))
+    {
+        return Some(audio::Cue::Join);
+    }
+    if old
+        .iter()
+        .any(|m| m.id != own && !new.iter().any(|next| next.id == m.id))
+    {
+        return Some(audio::Cue::Leave);
+    }
+    new.iter().filter(|m| m.id != own).find_map(|m| {
+        let prior = old.iter().find(|p| p.id == m.id)?;
+        state_cue((prior.muted, prior.deaf), (m.muted, m.deaf))
+    })
+}
+
 fn run(
     mut net: Option<Network>,
     mut settings: AudioSettings,
@@ -217,6 +303,8 @@ fn run(
     let mut own_id = 0;
     let mut speakers = HashMap::<u64, Instant>::new();
     let mut members = HashSet::<u64>::new();
+    let mut roster = Vec::new();
+    let mut cue = None;
     let mut last_state = None;
     let mut wanted_audio = true;
     let mut audio_revision = 0;
@@ -241,7 +329,12 @@ fn run(
             Ok(first) => {
                 for cmd in std::iter::once(first).chain(commands.try_iter()) {
                     match cmd {
-                        Command::Stop => return,
+                        Command::Stop => {
+                            if ready {
+                                audio::notify_departure(&settings, deaf, audio::Cue::Leave);
+                            }
+                            return;
+                        }
                         Command::Typing(active) => typing = active,
                         Command::Chat(text) => {
                             if !ready || !net.as_mut().is_some_and(|net| net.send_chat(text)) {
@@ -263,6 +356,14 @@ fn run(
                             wanted_audio = true;
                         }
                         Command::State { muted: m, deaf: d } => {
+                            if ready {
+                                if !deaf && d {
+                                    audio::notify_departure(&settings, false, audio::Cue::AudioOff);
+                                    cue = None;
+                                } else {
+                                    cue = state_cue((muted, deaf), (m, d));
+                                }
+                            }
                             muted = m;
                             deaf = d;
                             if let Some(n) = &net {
@@ -335,6 +436,8 @@ fn run(
                         }
                     }
                     network::Event::Ready { own_id: id, invite } => {
+                        roster.clear();
+                        cue = Some(audio::Cue::Join);
                         ready = true;
                         own_id = id;
                         if let Some(a) = &audio {
@@ -344,6 +447,10 @@ fn run(
                         emit(Update::Room(network::Event::Ready { own_id: id, invite }));
                     }
                     network::Event::Members(list) => {
+                        if let Some(changed) = member_cue(&roster, &list, own_id) {
+                            cue = Some(changed);
+                        }
+                        roster.clone_from(&list);
                         let next = list.iter().map(|m| m.id).collect::<HashSet<_>>();
                         for id in members.difference(&next) {
                             if let Some(a) = &audio {
@@ -353,6 +460,12 @@ fn run(
                         members = next;
                         emit(Update::Room(network::Event::Members(list)));
                     }
+                    network::Event::Chat(line) => {
+                        if line.id != own_id {
+                            cue = Some(audio::Cue::Message);
+                        }
+                        emit(Update::Room(network::Event::Chat(line)));
+                    }
                     network::Event::RoomClosed => {
                         drop(audio.take());
                         notify_room_closed(&settings, deaf);
@@ -360,10 +473,14 @@ fn run(
                         return;
                     }
                     network::Event::Closed(_) => {
+                        if own_id != 0 {
+                            audio::notify_departure(&settings, deaf, audio::Cue::Leave);
+                        }
                         emit(Update::Room(event));
                         return;
                     }
                     network::Event::Reconnecting => {
+                        cue = None;
                         ready = false;
                         if let Some(a) = &audio {
                             a.set_active(false);
@@ -375,6 +492,9 @@ fn run(
             }
         }
         if let Some(a) = &audio {
+            if let Some(sound) = cue.take().filter(|_| ready && !deaf && !mic_check) {
+                a.cue(sound);
+            }
             if let Some(warnings) = a.device_warnings(&mut audio_revision) {
                 for (input, previous, current) in [
                     (true, &mut audio_warnings.input, warnings.input),
@@ -425,6 +545,38 @@ fn run(
 mod tests {
     use super::*;
     use std::net::{Ipv4Addr, UdpSocket};
+
+    #[test]
+    fn notification_transitions_exclude_replays_and_self_echoes() {
+        use audio::Cue::*;
+        let local = network::Member {
+            id: 1,
+            name: "Me".into(),
+            muted: false,
+            deaf: false,
+        };
+        let other = network::Member {
+            id: 2,
+            name: "Other".into(),
+            muted: false,
+            deaf: false,
+        };
+        let first = vec![local.clone()];
+        let both = vec![local, other];
+        assert_eq!(member_cue(&[], &both, 1), None);
+        assert_eq!(member_cue(&first, &both, 1), Some(Join));
+        assert_eq!(member_cue(&both, &first, 1), Some(Leave));
+        let mut next = both.clone();
+        next[0].muted = true;
+        assert_eq!(member_cue(&both, &next, 1), None);
+        next[1].muted = true;
+        assert_eq!(member_cue(&both, &next, 1), Some(MicOff));
+        assert_eq!(member_cue(&next, &both, 1), Some(MicOn));
+        next[1].deaf = true;
+        assert_eq!(member_cue(&both, &next, 1), Some(AudioOff));
+        assert_eq!(member_cue(&next, &both, 1), Some(AudioOn));
+        assert_eq!(member_cue(&next, &next, 1), None);
+    }
 
     #[test]
     fn guest_requests_closure_audio_without_waiting_for_a_ui_frame() {

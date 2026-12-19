@@ -20,6 +20,7 @@ struct Peer {
 }
 
 pub(super) struct Mixer {
+    pub(super) cues: super::cues::Player,
     peers: HashMap<u64, Peer>,
     preview: VecDeque<PcmFrame>,
     next_mix: Option<Instant>,
@@ -28,6 +29,7 @@ pub(super) struct Mixer {
 impl Mixer {
     pub(super) fn new() -> Self {
         Self {
+            cues: Default::default(),
             peers: HashMap::with_capacity(MAX_REMOTE),
             preview: VecDeque::with_capacity(MAX_PREVIEW),
             next_mix: None,
@@ -35,6 +37,7 @@ impl Mixer {
     }
 
     pub(super) fn reset(&mut self) {
+        self.cues = Default::default();
         self.peers.clear();
         self.preview.clear();
         self.next_mix = None;
@@ -85,7 +88,7 @@ impl Mixer {
             .values()
             .filter_map(|peer| peer.jitter.deadline(now))
             .min();
-        let due = if self.preview.is_empty() {
+        let due = if self.preview.is_empty() && !self.cues.active() {
             first_peer?
         } else {
             now
@@ -116,6 +119,7 @@ impl Mixer {
                 }
             }
         }
+        self.cues.blend(&mut mixed);
         for output in &mut mixed {
             *output = (*output * output_gain).clamp(-1.0, 1.0);
         }

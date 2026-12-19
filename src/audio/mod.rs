@@ -1,6 +1,7 @@
 mod automatic;
 mod capture;
 mod codec;
+mod cues;
 mod device;
 mod jitter;
 mod mixer;
@@ -21,7 +22,9 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 
+pub(crate) use cues::Cue;
 use mixer::Incoming;
+pub(crate) use notification::notify_departure;
 pub(crate) use notification::notify_room_closed;
 
 const MAX_INCOMING: usize = 64;
@@ -124,6 +127,7 @@ impl DeviceStatus {
 
 #[derive(Clone, Default)]
 struct Controls {
+    cue: Option<Cue>,
     settings: AudioSettings,
     active: bool,
     muted: bool,
@@ -201,6 +205,16 @@ impl Audio {
             worker: worker.thread().clone(),
             shared,
         })
+    }
+
+    pub fn cue(&self, cue: Cue) {
+        self.change(|controls| {
+            if !controls.accept_remote() || controls.settings.output_volume == 0 {
+                return false;
+            }
+            controls.cue = Some(cue);
+            true
+        });
     }
 
     pub fn set_active(&self, active: bool) {

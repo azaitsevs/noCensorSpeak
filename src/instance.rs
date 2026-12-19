@@ -147,7 +147,7 @@ impl Instance {
         let base = BaseDirs::new().ok_or("Не удалось определить каталог данных пользователя.")?;
         let registry = base
             .data_local_dir()
-            .join("noCensorSpeak")
+            .join(crate::edition::name())
             .join("instances");
         Self::acquire_in(&registry)
     }

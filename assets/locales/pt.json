@@ -248,7 +248,13 @@
   "Сообщение": "Mensagem",
   "Отправить": "Enviar",
   "Для чата создателю комнаты нужно обновить приложение.": "O anfitrião precisa atualizar o aplicativo para ativar o chat.",
-  "Сообщения видны участникам с поддержкой чата и исчезнут при выходе.": "Os participantes com chat podem ver as mensagens. Seu histórico é apagado ao sair.",
   "Введите одну строку до 256 символов без управляющих знаков.": "Use uma linha de até 256 caracteres, sem caracteres de controle.",
-  "Сообщение не отправлено. Повторите позже.": "Mensagem não enviada. Tente novamente mais tarde."
+  "Сообщение не отправлено. Повторите позже.": "Mensagem não enviada. Tente novamente mais tarde.",
+  "Новые участники увидят до 100 сообщений. История очистится при закрытии комнаты.": "Quem entrar poderá ver até 100 mensagens. O histórico é apagado ao fechar a sala.",
+  "Проверить обновления": "Verificar atualizações",
+  "Проверяем обновления…": "Buscando atualizações…",
+  "Установлена последняя версия.": "Você tem a versão mais recente.",
+  "Не удалось обновить приложение. Повторите позже.": "Falha na atualização. Tente novamente mais tarde.",
+  "Обновление готово. Перезапуск после выхода из комнаты.": "Atualização pronta. O aplicativo será reiniciado ao sair da sala.",
+  "Установить обновление": "Instalar atualização"
 }

@@ -24,6 +24,7 @@ const USER_STATE: u8 = 6;
 const ROOM_CLOSED_MESSAGE: u8 = 7;
 const CHAT_SEND: u8 = 8;
 const CHAT_DELIVERY: u8 = 9;
+const CHAT_HISTORY_START: u8 = 10;
 pub(crate) const CHAT_LIMIT: usize = 256;
 
 #[derive(Copy, Clone)]
@@ -61,6 +62,7 @@ pub(super) enum Control {
     UserState(State),
     ChatSend(String),
     ChatDelivery(super::ChatLine),
+    ChatHistoryStart(u8),
     RoomClosed,
 }
 
@@ -132,6 +134,9 @@ fn decode(bytes: &[u8]) -> Result<Control, FrameError> {
         (LEAVE, []) => Control::Leave,
         (ROOM_STATE, [count, rest @ ..]) => Control::Members(decode_members(*count, rest)?),
         (USER_STATE, [flags]) => Control::UserState(decode_state(*flags)?),
+        (CHAT_HISTORY_START, [count]) if usize::from(*count) <= super::CHAT_HISTORY => {
+            Control::ChatHistoryStart(*count)
+        }
         (CHAT_SEND, text) => Control::ChatSend(parse_chat(text)?),
         (CHAT_DELIVERY, payload) if payload.len() >= 9 => {
             let (name, text) = payload[9..]
@@ -242,6 +247,8 @@ pub(super) async fn write(stream: &mut SendStream, control: &Control) -> Result<
                 .map(|member| 10 + member.name.len())
                 .sum::<usize>()
         }
+        Control::ChatDelivery(line) => 13 + line.name.len() + line.text.len(),
+        Control::ChatSend(text) => 4 + text.len(),
         _ => 12,
     }));
     frame.extend_from_slice(&[0, 0, VERSION]);
@@ -278,6 +285,12 @@ pub(super) async fn write(stream: &mut SendStream, control: &Control) -> Result<
             }
         }
         Control::UserState(state) => frame.extend_from_slice(&[USER_STATE, encode_state(*state)]),
+        Control::ChatHistoryStart(count) => {
+            if usize::from(*count) > super::CHAT_HISTORY {
+                return Err(FrameError::Invalid);
+            }
+            frame.extend_from_slice(&[CHAT_HISTORY_START, *count]);
+        }
         Control::ChatSend(text) => {
             if !valid_chat(text) {
                 return Err(FrameError::Invalid);

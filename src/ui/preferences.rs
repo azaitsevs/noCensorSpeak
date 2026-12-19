@@ -256,6 +256,8 @@ impl App {
                     ui,
                     concat!("noCensorSpeak ", env!("CARGO_PKG_VERSION")),
                 );
+                #[cfg(windows)]
+                self.updates.profile(ui);
                 if theme::control(ui, "Лицензии", ButtonKind::Quiet).clicked() {
                     self.licenses = Some(licenses::Reader::default());
                 }

@@ -85,7 +85,7 @@ pub(super) fn font(size: f32, bold: bool) -> FontId {
 }
 
 pub(super) fn text(s: &str, size: f32, bold: bool, color: Color32) -> RichText {
-    RichText::new(crate::i18n::tr(s)).font(font(size, bold)).color(color)
+    RichText::new(crate::edition::label(crate::i18n::tr(s))).font(font(size, bold)).color(color)
 }
 
 pub(super) fn note(ui: &mut Ui, s: &str) -> Response {

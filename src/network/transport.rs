@@ -27,14 +27,24 @@ pub(super) const SERVER_NAME: &str = "nocensorspeak.local";
 const ALPN: &[u8] = b"nocensorspeak-voice/1";
 const CHAT_ALPN: &[u8] = b"nocensorspeak-voice/1+chat";
 
-// Keep the original protocol available for voice-only peers.
-const ROOM_PROTOCOLS: &[&[u8]] = &[CHAT_ALPN, ALPN];
+const HISTORY_ALPN: &[u8] = b"nocensorspeak-voice/1+history";
 
-pub(super) fn supports_chat(connection: &Connection) -> bool {
+// Keep the original protocol available for voice-only peers.
+const ROOM_PROTOCOLS: &[&[u8]] = &[HISTORY_ALPN, CHAT_ALPN, ALPN];
+
+fn negotiated(connection: &Connection, protocol: &[u8]) -> bool {
     connection
         .handshake_data()
         .and_then(|data| data.downcast::<quinn::crypto::rustls::HandshakeData>().ok())
-        .is_some_and(|data| data.protocol.as_deref() == Some(CHAT_ALPN))
+        .is_some_and(|data| data.protocol.as_deref() == Some(protocol))
+}
+
+pub(super) fn supports_history(connection: &Connection) -> bool {
+    negotiated(connection, HISTORY_ALPN)
+}
+
+pub(super) fn supports_chat(connection: &Connection) -> bool {
+    supports_history(connection) || negotiated(connection, CHAT_ALPN)
 }
 
 const TLS_SETUP: &str = "Не удалось настроить защищённое соединение";
@@ -428,10 +438,13 @@ mod tests {
     #[tokio::test(flavor = "current_thread")]
     async fn chat_requires_both_peers_and_legacy_voice_still_connects() {
         let legacy: &[&[u8]] = &[ALPN];
-        for (host, guest, chat) in [
-            (ROOM_PROTOCOLS, legacy, false),
-            (legacy, ROOM_PROTOCOLS, false),
-            (ROOM_PROTOCOLS, ROOM_PROTOCOLS, true),
+        let live_only: &[&[u8]] = &[CHAT_ALPN, ALPN];
+        for (host, guest, chat, history) in [
+            (ROOM_PROTOCOLS, legacy, false, false),
+            (legacy, ROOM_PROTOCOLS, false, false),
+            (live_only, ROOM_PROTOCOLS, true, false),
+            (ROOM_PROTOCOLS, live_only, true, false),
+            (ROOM_PROTOCOLS, ROOM_PROTOCOLS, true, true),
         ] {
             let local = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
             let (server_config, pin) =
@@ -453,8 +466,10 @@ mod tests {
             })
             .await
             .unwrap();
-            assert_eq!(supports_chat(&a.unwrap()), chat);
-            assert_eq!(supports_chat(&b.unwrap()), chat);
+            for peer in [a.unwrap(), b.unwrap()] {
+                assert_eq!(supports_chat(&peer), chat);
+                assert_eq!(supports_history(&peer), history);
+            }
         }
     }
 

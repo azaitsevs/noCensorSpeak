@@ -16,6 +16,15 @@ const MAX_PLAYBACK_TAIL: Duration = Duration::from_secs(1);
 static PLAYING: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn notify_room_closed(settings: &AudioSettings, deaf: bool) {
+    standalone(settings, deaf, None);
+}
+
+// These cues outlive the room audio stream (local deafen or disconnect).
+pub(crate) fn notify_departure(settings: &AudioSettings, deaf: bool, cue: super::Cue) {
+    standalone(settings, deaf, Some(cue));
+}
+
+fn standalone(settings: &AudioSettings, deaf: bool, cue: Option<super::Cue>) {
     let Some((device, gain)) = route(settings, deaf) else {
         return;
     };
@@ -28,7 +37,7 @@ pub(crate) fn notify_room_closed(settings: &AudioSettings, deaf: bool) {
         .name("nocensorspeak-room-cue".into())
         .spawn(move || {
             let _reset = reset;
-            let _ = play(&device, gain);
+            let _ = play(&device, gain, cue);
         });
 }
 
@@ -65,7 +74,7 @@ fn chime() -> Vec<f32> {
     samples
 }
 
-fn play(name: &str, gain: f32) -> Result<(), String> {
+fn play(name: &str, gain: f32, cue: Option<super::Cue>) -> Result<(), String> {
     let device = select(name, false)?;
     let config = device
         .default_output_config()
@@ -74,7 +83,11 @@ fn play(name: &str, gain: f32) -> Result<(), String> {
     if !(1000..=384_000).contains(&rate) || config.channels() == 0 {
         return Err("недопустимый формат вывода".into());
     }
-    let samples = prepare(chime(), rate, gain);
+    let samples = if let Some(cue) = cue {
+        resample(cue.samples().collect(), super::codec::RATE, rate, gain)
+    } else {
+        prepare(chime(), rate, gain)
+    };
     with_format!(
         config.sample_format(),
         play_native(device, config.into(), samples)
@@ -82,9 +95,13 @@ fn play(name: &str, gain: f32) -> Result<(), String> {
 }
 
 fn prepare(source: Vec<f32>, rate: u32, gain: f32) -> Vec<f32> {
-    let maximum = (source.len() as u64 * u64::from(rate)).div_ceil(u64::from(SOURCE_RATE));
+    resample(source, SOURCE_RATE, rate, gain)
+}
+
+fn resample(source: Vec<f32>, source_rate: u32, rate: u32, gain: f32) -> Vec<f32> {
+    let maximum = (source.len() as u64 * u64::from(rate)).div_ceil(u64::from(source_rate));
     let mut samples = Vec::with_capacity(maximum as usize);
-    let mut resampler = Resampler::new(SOURCE_RATE, rate);
+    let mut resampler = Resampler::new(source_rate, rate);
     for sample in source {
         resampler.push(sample, |sample| {
             samples.push((sample * gain).clamp(-1.0, 1.0))

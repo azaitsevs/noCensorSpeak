@@ -248,7 +248,13 @@
   "Сообщение": "Message",
   "Отправить": "Send",
   "Для чата создателю комнаты нужно обновить приложение.": "The host needs to update the app to enable chat.",
-  "Сообщения видны участникам с поддержкой чата и исчезнут при выходе.": "People with chat support can see your messages. Your history clears when you leave.",
   "Введите одну строку до 256 символов без управляющих знаков.": "Use one line of up to 256 characters without control characters.",
-  "Сообщение не отправлено. Повторите позже.": "Message not sent. Try again later."
+  "Сообщение не отправлено. Повторите позже.": "Message not sent. Try again later.",
+  "Новые участники увидят до 100 сообщений. История очистится при закрытии комнаты.": "New arrivals can see up to 100 messages. History clears when the room closes.",
+  "Проверить обновления": "Check for updates",
+  "Проверяем обновления…": "Checking for updates…",
+  "Установлена последняя версия.": "You're up to date.",
+  "Не удалось обновить приложение. Повторите позже.": "Update failed. Please try again later.",
+  "Обновление готово. Перезапуск после выхода из комнаты.": "Update ready. The app will restart when you leave the room.",
+  "Установить обновление": "Install update"
 }

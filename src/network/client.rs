@@ -654,7 +654,14 @@ async fn run_room(
     let exit = loop {
         channels.ui.flush();
         tokio::select! {
-            Some(line) = incoming.recv(), if available => channels.ui.chat(line),
+            Some(update) = incoming.recv(), if available => match update {
+                ChatUpdate::Live(line) => channels.ui.chat(line),
+                ChatUpdate::History(lines) => {
+                    channels.ui.chat.clear();
+                    channels.ui.history = Some(lines);
+                    channels.ui.flush();
+                }
+            },
             exit = &mut reader => break exit,
             exit = &mut writer => break exit,
             error = connection.closed() => break connection_failure(&error).into(),
@@ -747,14 +754,44 @@ fn sync_sources(
     }
 }
 
+enum ChatUpdate {
+    Live(super::ChatLine),
+    History(std::collections::VecDeque<super::ChatLine>),
+}
+
 async fn read_room_control(
     id: u64,
     mut recv: RecvStream,
     roster: watch::Sender<Vec<Member>>,
     connection: &Connection,
-    chat: Option<tokio::sync::mpsc::Sender<super::ChatLine>>,
+    chat: Option<tokio::sync::mpsc::Sender<ChatUpdate>>,
 ) -> Exit {
     let mut rate = protocol::Rate::new(128.0, 100.0);
+    // Only the first frame after admission can announce a bounded history.
+    // These records are distinct from live messages and never consume their rate limit.
+    if transport::supports_history(connection) {
+        let count = match protocol::read(&mut recv).await {
+            Ok(Control::ChatHistoryStart(count)) => count,
+            Ok(Control::RoomClosed) => return Exit::RoomClosed,
+            Err(FrameError::Io) => return close_or_reconnect(connection).await,
+            _ => return Exit::Closed(FrameError::Invalid.message()),
+        };
+        let mut lines = std::collections::VecDeque::with_capacity(usize::from(count));
+        for _ in 0..count {
+            match protocol::read(&mut recv).await {
+                Ok(Control::ChatDelivery(line)) => lines.push_back(line),
+                Ok(Control::RoomClosed) => return Exit::RoomClosed,
+                Err(FrameError::Io) => return close_or_reconnect(connection).await,
+                _ => return Exit::Closed(FrameError::Invalid.message()),
+            }
+        }
+        let Some(tx) = &chat else {
+            return Exit::Closed(FrameError::Invalid.message());
+        };
+        if tx.send(ChatUpdate::History(lines)).await.is_err() {
+            return Exit::Left;
+        }
+    }
     let mut chat_rate = protocol::Rate::new(80.0, 32.0);
     loop {
         match protocol::read(&mut recv).await {
@@ -765,7 +802,7 @@ async fn read_room_control(
                 let Some(tx) = &chat else {
                     return Exit::Closed(FrameError::Invalid.message());
                 };
-                if tx.send(line).await.is_err() {
+                if tx.send(ChatUpdate::Live(line)).await.is_err() {
                     return Exit::Left;
                 }
             }
@@ -1064,6 +1101,11 @@ mod tests {
         protocol::write(&mut send, &Control::Members(members))
             .await
             .unwrap();
+        if transport::supports_history(&connection) {
+            protocol::write(&mut send, &Control::ChatHistoryStart(0))
+                .await
+                .unwrap();
+        }
         connection
     }
 }

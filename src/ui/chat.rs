@@ -1,41 +1,46 @@
 use super::{card, note, theme, App, ButtonKind, Command};
 use crate::network::{self, ChatLine};
+use crate::session::ChatBuffer;
 use eframe::egui::{self, RichText, Ui};
-use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use zeroize::Zeroize;
 
 #[derive(Default)]
 pub(super) struct Chat {
     pub(super) open: bool,
     pub(super) available: bool,
-    draft: String,
-    lines: VecDeque<ChatLine>,
-    unread: usize,
+    pub(super) buffer: Arc<Mutex<ChatBuffer>>,
     sent: Option<Instant>,
     focus: bool,
 }
 
 impl Chat {
     pub(super) fn receive(&mut self, line: ChatLine, own: u64) {
+        let mut buffer = self.buffer.lock().unwrap();
+        if buffer.closed {
+            return;
+        }
         if line.id != own {
-            self.unread = (self.unread + 1).min(network::CHAT_HISTORY);
+            buffer.unread = (buffer.unread + 1).min(network::CHAT_HISTORY);
         }
-        if self.lines.len() == network::CHAT_HISTORY {
-            self.lines.pop_front();
+        if buffer.lines.len() == network::CHAT_HISTORY {
+            buffer.lines.pop_front();
         }
-        self.lines.push_back(line);
+        buffer.lines.push_back(line);
     }
 
     pub(super) fn navigation(&mut self, ui: &mut Ui) {
+        let unread = self.buffer.lock().unwrap().unread;
         ui.horizontal(|ui| {
             let label = if self.open {
                 "К комнате".to_owned()
-            } else if self.unread > 0 {
-                format!("{} · {}", chat_label(), self.unread)
+            } else if unread > 0 {
+                format!("{} · {}", chat_label(), unread)
             } else {
                 "Чат".to_owned()
             };
-            let kind = if !self.open && self.unread > 0 {
+            let kind = if !self.open && unread > 0 {
                 ButtonKind::Selected
             } else {
                 ButtonKind::Quiet
@@ -80,8 +85,18 @@ impl App {
     pub(super) fn conversation(&mut self, ui: &mut Ui) {
         let own = self.own;
         let chat = &mut self.chat;
+        let mut buffer = chat.buffer.lock().unwrap();
+        if buffer.closed {
+            return;
+        }
         if !self.reconnecting && !chat.available {
             note(ui, "Для чата создателю комнаты нужно обновить приложение.");
+        }
+        if chat.available {
+            note(
+                ui,
+                "Новые участники увидят до 100 сообщений. История очистится при закрытии комнаты.",
+            );
         }
         let enabled = chat.available && !self.reconnecting;
         let mut submit = false;
@@ -97,13 +112,7 @@ impl App {
                 .stick_to_bottom(true)
                 .show(ui, |ui| {
                     ui.set_min_height(height);
-                    if chat.lines.is_empty() {
-                        note(
-                            ui,
-                            "Сообщения видны участникам с поддержкой чата и исчезнут при выходе.",
-                        );
-                    }
-                    for line in &chat.lines {
+                    for line in &buffer.lines {
                         let color = if line.id == own {
                             egui::Color32::from_rgb(146, 187, 255)
                         } else {
@@ -130,20 +139,25 @@ impl App {
                     }
                 });
             if log.state.offset.y + log.inner_rect.height() + 2. >= log.content_size.y {
-                chat.unread = 0;
+                buffer.unread = 0;
             }
             ui.add_space(4.);
             ui.horizontal(|ui| {
                 let width = ui.available_width();
                 let button = (width * 0.34).clamp(82., 116.);
+                let editor = ui.make_persistent_id(("compose", own));
+                if let Some(old) = buffer.editor.replace(editor).filter(|old| *old != editor) {
+                    ui.ctx()
+                        .data_mut(|data| data.remove::<egui::text_edit::TextEditState>(old));
+                }
                 let input = theme::input(
                     ui,
-                    &mut chat.draft,
+                    &mut buffer.draft,
                     "Сообщение",
                     false,
                     1024,
                     (width - button - ui.spacing().item_spacing.x).max(60.),
-                    Some(ui.make_persistent_id(("compose", own))),
+                    Some(editor),
                 );
                 if chat.focus {
                     input.request_focus();
@@ -155,7 +169,7 @@ impl App {
                 if cooling {
                     ui.ctx().request_repaint_after(delay);
                 }
-                let can_send = enabled && !cooling && network::valid_chat(chat.draft.trim());
+                let can_send = enabled && !cooling && network::valid_chat(buffer.draft.trim());
                 let send = theme::button(
                     ui,
                     "Отправить",
@@ -168,7 +182,7 @@ impl App {
                     input.request_focus();
                 }
             });
-            let text = chat.draft.trim();
+            let text = buffer.draft.trim();
             if !text.is_empty() && !network::valid_chat(text) {
                 note(
                     ui,
@@ -177,8 +191,13 @@ impl App {
             }
         });
         if submit {
-            let text = chat.draft.trim().to_owned();
-            chat.draft.clear();
+            let text = buffer.draft.trim().to_owned();
+            buffer.draft.zeroize();
+            if let Some(editor) = buffer.editor.take() {
+                ui.ctx()
+                    .data_mut(|data| data.remove::<egui::text_edit::TextEditState>(editor));
+            }
+            drop(buffer);
             chat.sent = Some(Instant::now());
             self.send(Command::Chat(text));
         }
