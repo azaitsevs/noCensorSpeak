@@ -22,6 +22,9 @@ const LEAVE: u8 = 4;
 const ROOM_STATE: u8 = 5;
 const USER_STATE: u8 = 6;
 const ROOM_CLOSED_MESSAGE: u8 = 7;
+const CHAT_SEND: u8 = 8;
+const CHAT_DELIVERY: u8 = 9;
+pub(crate) const CHAT_LIMIT: usize = 256;
 
 #[derive(Copy, Clone)]
 pub(super) enum Reject {
@@ -56,6 +59,8 @@ pub(super) enum Control {
     Leave,
     Members(Vec<Member>),
     UserState(State),
+    ChatSend(String),
+    ChatDelivery(super::ChatLine),
     RoomClosed,
 }
 
@@ -127,6 +132,17 @@ fn decode(bytes: &[u8]) -> Result<Control, FrameError> {
         (LEAVE, []) => Control::Leave,
         (ROOM_STATE, [count, rest @ ..]) => Control::Members(decode_members(*count, rest)?),
         (USER_STATE, [flags]) => Control::UserState(decode_state(*flags)?),
+        (CHAT_SEND, text) => Control::ChatSend(parse_chat(text)?),
+        (CHAT_DELIVERY, payload) if payload.len() >= 9 => {
+            let (name, text) = payload[9..]
+                .split_at_checked(payload[8] as usize)
+                .ok_or(FrameError::Invalid)?;
+            Control::ChatDelivery(super::ChatLine {
+                id: parse_id(&payload[..8])?,
+                name: parse_name(payload[8], name)?.to_owned(),
+                text: parse_chat(text)?,
+            })
+        }
         (ROOM_CLOSED_MESSAGE, []) => Control::RoomClosed,
         _ => return Err(FrameError::Invalid),
     })
@@ -170,9 +186,24 @@ fn parse_id(id: &[u8]) -> Result<u64, FrameError> {
     (id != 0).then_some(id).ok_or(FrameError::Invalid)
 }
 
+fn parse_chat(bytes: &[u8]) -> Result<String, FrameError> {
+    let text = std::str::from_utf8(bytes).map_err(|_| FrameError::Invalid)?;
+    valid_chat(text)
+        .then(|| text.to_owned())
+        .ok_or(FrameError::Invalid)
+}
+
+pub(crate) fn valid_chat(text: &str) -> bool {
+    valid_line(text, CHAT_LIMIT)
+}
+
 pub(crate) fn valid_name(name: &str) -> bool {
+    valid_line(name, 32)
+}
+
+fn valid_line(name: &str, limit: usize) -> bool {
     !name.trim().is_empty()
-        && name.chars().count() <= 32
+        && name.chars().count() <= limit
         && !name.chars().any(|c| {
             c.is_control()
                 || matches!(c, '\u{061c}' | '\u{200b}' | '\u{200e}'..='\u{200f}'
@@ -247,6 +278,23 @@ pub(super) async fn write(stream: &mut SendStream, control: &Control) -> Result<
             }
         }
         Control::UserState(state) => frame.extend_from_slice(&[USER_STATE, encode_state(*state)]),
+        Control::ChatSend(text) => {
+            if !valid_chat(text) {
+                return Err(FrameError::Invalid);
+            }
+            frame.push(CHAT_SEND);
+            frame.extend_from_slice(text.as_bytes());
+        }
+        Control::ChatDelivery(line) => {
+            if !valid_name(&line.name) || !valid_chat(&line.text) || line.id == 0 {
+                return Err(FrameError::Invalid);
+            }
+            frame.push(CHAT_DELIVERY);
+            frame.extend_from_slice(&line.id.to_be_bytes());
+            frame.push(line.name.len() as u8);
+            frame.extend_from_slice(line.name.as_bytes());
+            frame.extend_from_slice(line.text.as_bytes());
+        }
         Control::RoomClosed => frame.push(ROOM_CLOSED_MESSAGE),
     }
     let length = frame.len() - 2;

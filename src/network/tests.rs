@@ -900,3 +900,45 @@ impl LoadMeasurements {
         assert!(least_packets * 100 >= u64::from(frames) * 80);
     }
 }
+
+#[test]
+fn chat_is_ordered_echoed_and_independent_of_voice_and_history() {
+    let (mut host, host_id, invite) = start_host(Ipv4Addr::LOCALHOST.into());
+    let (mut first, first_id) = join("Гость", &invite);
+    let (second, _) = join("Друг", &invite);
+    roster(&host, |members| members.len() == 3);
+    first.set_state(true, true);
+    roster(&host, |members| {
+        members.iter().any(|m| m.id == first_id && m.deaf)
+    });
+    assert!(!first.send_chat("  ".into()));
+    assert!(!first.send_chat("a\nb".into()));
+    assert!(!first.send_chat("a\u{202e}b".into()));
+    assert!(!first.send_chat("A".repeat(257)));
+    let posts = ["Привет!", "one two", "🦊".repeat(256).as_str()].map(str::to_owned);
+    for text in &posts {
+        assert!(first.send_chat(text.clone()));
+    }
+    let receive = |n: &Network| {
+        until(n, |event| match event {
+            Event::Chat(line) => Some(line),
+            Event::Closed(e) => panic!("chat failed: {e}"),
+            _ => None,
+        })
+    };
+    for recipient in [&host, &first, &second] {
+        for text in &posts {
+            let got = receive(recipient);
+            assert_eq!(got.id, first_id);
+            assert_eq!(got.name, "Гость");
+            assert_eq!(&got.text, text);
+        }
+    }
+    let (late, _) = join("Later", &invite);
+    assert!(host.send_chat("Hello".into()));
+    for recipient in [&host, &first, &second, &late] {
+        let got = receive(recipient);
+        assert_eq!(got.id, host_id);
+        assert_eq!(got.text, "Hello");
+    }
+}

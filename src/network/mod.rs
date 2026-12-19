@@ -27,8 +27,8 @@ use zeroize::Zeroizing;
 use invite::Invite;
 #[cfg(windows)]
 pub(crate) use overlay::wait_for_shutdown;
-pub(crate) use protocol::valid_name;
 use protocol::{encode_voice, Voice, MAX_AUDIO};
+pub(crate) use protocol::{valid_chat, valid_name};
 #[cfg(windows)]
 pub(crate) use relay_profile::open_in_editor as open_relay_profile;
 
@@ -68,7 +68,18 @@ pub enum GameStatus {
     Error(String),
 }
 
+pub const CHAT_HISTORY: usize = 100;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChatLine {
+    pub id: u64,
+    pub name: String,
+    pub text: String,
+}
+
 pub enum Event {
+    Chat(ChatLine),
+    ChatAvailable(bool),
     Connecting(&'static str),
     Ready {
         own_id: u64,
@@ -103,6 +114,8 @@ pub enum Event {
 pub struct Network {
     pub events: Receiver<Event>,
     voice: async_mpsc::Sender<QueuedVoice>,
+    chat: async_mpsc::Sender<String>,
+    chat_rate: protocol::Rate,
     state: watch::Sender<State>,
     game_request: watch::Sender<Option<u16>>,
     lifetime: Option<watch::Sender<()>>,
@@ -171,6 +184,10 @@ impl Network {
         });
     }
 
+    pub fn send_chat(&mut self, text: String) -> bool {
+        valid_chat(&text) && self.chat_rate.allow() && self.chat.try_send(text).is_ok()
+    }
+
     pub fn share_game(&self, port: Option<u16>) {
         self.game_request.send_if_modified(|current| {
             if *current == port {
@@ -184,6 +201,7 @@ impl Network {
     fn start(session: Session) -> Result<Self, String> {
         let (sender, events) = mpsc::sync_channel(48);
         let (voice, outgoing) = async_mpsc::channel(8);
+        let (chat, outgoing_chat) = async_mpsc::channel(8);
         let (state, local_state) = watch::channel(State::default());
         let (game_request, requested_game) = watch::channel(None);
         // Closing the sender signals shutdown even when the voice queue is full.
@@ -209,6 +227,7 @@ impl Network {
                     let mut channels = Channels {
                         ui,
                         outgoing,
+                        outgoing_chat,
                         local_state,
                         requested_game,
                         ended,
@@ -232,6 +251,8 @@ impl Network {
         Ok(Self {
             events,
             voice,
+            chat,
+            chat_rate: protocol::Rate::new(4.0, 2.0),
             state,
             game_request,
             lifetime: Some(lifetime),
@@ -312,6 +333,7 @@ impl QueuedVoice {
 struct Channels {
     ui: UiEvents,
     outgoing: async_mpsc::Receiver<QueuedVoice>,
+    outgoing_chat: async_mpsc::Receiver<String>,
     local_state: watch::Receiver<State>,
     requested_game: watch::Receiver<Option<u16>>,
     ended: watch::Receiver<()>,
@@ -336,6 +358,7 @@ struct UiEvents {
     sender: SyncSender<Event>,
     roster: Option<Vec<Member>>,
     route: VecDeque<Event>,
+    chat: VecDeque<ChatLine>,
     game: Option<GameStatus>,
     last_rtt_ms: Option<u32>,
 }
@@ -346,6 +369,7 @@ impl UiEvents {
             sender,
             roster: None,
             route: VecDeque::new(),
+            chat: VecDeque::new(),
             game: None,
             last_rtt_ms: None,
         }
@@ -365,8 +389,19 @@ impl UiEvents {
         }
     }
 
+    fn chat(&mut self, line: ChatLine) {
+        if self.chat.len() == CHAT_HISTORY {
+            self.chat.pop_front();
+        }
+        self.chat.push_back(line);
+        self.flush();
+    }
+
     fn pending(&self) -> bool {
-        self.roster.is_some() || !self.route.is_empty() || self.game.is_some()
+        self.roster.is_some()
+            || !self.route.is_empty()
+            || self.game.is_some()
+            || !self.chat.is_empty()
     }
 
     fn route_changed(&mut self, invite: String, route: DirectRoute) {
@@ -412,6 +447,14 @@ impl UiEvents {
                 self.sender.try_send(Event::Game(status))
             {
                 self.game = Some(status);
+            }
+        }
+        while let Some(line) = self.chat.pop_front() {
+            if let Err(TrySendError::Full(Event::Chat(line))) =
+                self.sender.try_send(Event::Chat(line))
+            {
+                self.chat.push_front(line);
+                break;
             }
         }
     }

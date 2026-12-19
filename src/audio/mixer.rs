@@ -136,6 +136,34 @@ mod tests {
     use crate::audio::codec::MAX_PACKET;
 
     #[test]
+    fn fourfold_gain_is_local_and_clamped_at_the_output() {
+        let mut encoder = codec::encoder().unwrap();
+        let tone: PcmFrame = std::array::from_fn(|i| (i as f32 * 0.04).sin() * 0.65);
+        let mut packet = [0; MAX_PACKET];
+        let size = encoder.encode_float(&tone, &mut packet).unwrap();
+        let mut base = [0.0; FRAME];
+        codec::decoder()
+            .unwrap()
+            .decode_float(&packet[..size], &mut base, false)
+            .unwrap();
+        let now = Instant::now();
+        let mut mixer = Mixer::new();
+        mixer.receive(Incoming {
+            id: 17,
+            seq: 1,
+            data: packet[..size].to_vec(),
+            arrival: now,
+        });
+        let gain = super::super::MAX_PEER_PERCENT as f32 / 100.;
+        assert_eq!(gain, 4.);
+        let mixed = mixer.mix(now + FRAME_TIME * 2, 1., &HashMap::from([(17, gain)]));
+        assert!(mixed.iter().any(|x| x.abs() == 1.));
+        for (out, sample) in mixed.into_iter().zip(base) {
+            assert!((out - (sample * 4.).clamp(-1., 1.)).abs() < 1e-6);
+        }
+    }
+
+    #[test]
     fn applies_peer_gain_and_master_gain_to_decoded_audio() {
         let mut encoder = codec::encoder().unwrap();
         let tone: PcmFrame = std::array::from_fn(|i| (i as f32 * 0.04).sin() * 0.3);

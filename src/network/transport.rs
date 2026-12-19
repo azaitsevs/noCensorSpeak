@@ -25,6 +25,18 @@ use super::nat::public_address;
 
 pub(super) const SERVER_NAME: &str = "nocensorspeak.local";
 const ALPN: &[u8] = b"nocensorspeak-voice/1";
+const CHAT_ALPN: &[u8] = b"nocensorspeak-voice/1+chat";
+
+// Keep the original protocol available for voice-only peers.
+const ROOM_PROTOCOLS: &[&[u8]] = &[CHAT_ALPN, ALPN];
+
+pub(super) fn supports_chat(connection: &Connection) -> bool {
+    connection
+        .handshake_data()
+        .and_then(|data| data.downcast::<quinn::crypto::rustls::HandshakeData>().ok())
+        .is_some_and(|data| data.protocol.as_deref() == Some(CHAT_ALPN))
+}
+
 const TLS_SETUP: &str = "Не удалось настроить защищённое соединение";
 const BIND_ERROR: &str = "Не удалось открыть UDP-порт";
 const GAME_RECEIVE_WINDOW: u32 = 512 * 1024;
@@ -36,16 +48,17 @@ const RELAY_IDLE_TIMEOUT_MS: u32 = 130_000;
 pub(super) const TCP_ONLY_ADDRESS: Ipv4Addr = Ipv4Addr::new(127, 0, 0, 2);
 
 pub(super) fn server_config() -> Result<(ServerConfig, [u8; 32]), String> {
-    server_config_with_idle_timeout(IDLE_TIMEOUT_MS)
+    server_config_with_idle_timeout(IDLE_TIMEOUT_MS, ROOM_PROTOCOLS)
 }
 
 #[cfg(windows)]
 pub(super) fn relay_server_config() -> Result<(ServerConfig, [u8; 32]), String> {
-    server_config_with_idle_timeout(RELAY_IDLE_TIMEOUT_MS)
+    server_config_with_idle_timeout(RELAY_IDLE_TIMEOUT_MS, ROOM_PROTOCOLS)
 }
 
 fn server_config_with_idle_timeout(
     idle_timeout_ms: u32,
+    protocols: &[&[u8]],
 ) -> Result<(ServerConfig, [u8; 32]), String> {
     let rcgen::CertifiedKey { cert, key_pair } =
         rcgen::generate_simple_self_signed(vec![SERVER_NAME.to_owned()])
@@ -58,7 +71,7 @@ fn server_config_with_idle_timeout(
         .with_no_client_auth()
         .with_single_cert(vec![cert.der().clone()], key.into())
         .map_err(|_| TLS_SETUP)?;
-    tls.alpn_protocols = vec![ALPN.to_vec()];
+    tls.alpn_protocols = protocols.iter().map(|p| p.to_vec()).collect();
     tls.max_early_data_size = 0;
     tls.send_tls13_tickets = 0;
     let mut config = ServerConfig::with_crypto(Arc::new(
@@ -76,7 +89,12 @@ pub(super) fn client_config(
     fingerprint: [u8; 32],
     authentication_failed: Arc<AtomicBool>,
 ) -> Result<ClientConfig, String> {
-    client_config_with_idle_timeout(fingerprint, authentication_failed, IDLE_TIMEOUT_MS)
+    client_config_with_idle_timeout(
+        fingerprint,
+        authentication_failed,
+        IDLE_TIMEOUT_MS,
+        ROOM_PROTOCOLS,
+    )
 }
 
 #[cfg(windows)]
@@ -84,13 +102,19 @@ pub(super) fn relay_client_config(
     fingerprint: [u8; 32],
     authentication_failed: Arc<AtomicBool>,
 ) -> Result<ClientConfig, String> {
-    client_config_with_idle_timeout(fingerprint, authentication_failed, RELAY_IDLE_TIMEOUT_MS)
+    client_config_with_idle_timeout(
+        fingerprint,
+        authentication_failed,
+        RELAY_IDLE_TIMEOUT_MS,
+        ROOM_PROTOCOLS,
+    )
 }
 
 fn client_config_with_idle_timeout(
     fingerprint: [u8; 32],
     authentication_failed: Arc<AtomicBool>,
     idle_timeout_ms: u32,
+    protocols: &[&[u8]],
 ) -> Result<ClientConfig, String> {
     let provider = provider();
     let verifier = PinnedCertificate {
@@ -104,7 +128,7 @@ fn client_config_with_idle_timeout(
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(verifier))
         .with_no_client_auth();
-    tls.alpn_protocols = vec![ALPN.to_vec()];
+    tls.alpn_protocols = protocols.iter().map(|p| p.to_vec()).collect();
     tls.enable_early_data = false;
     tls.resumption = rustls::client::Resumption::disabled();
     let mut config = ClientConfig::new(Arc::new(
@@ -400,6 +424,39 @@ fn select_addresses(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn chat_requires_both_peers_and_legacy_voice_still_connects() {
+        let legacy: &[&[u8]] = &[ALPN];
+        for (host, guest, chat) in [
+            (ROOM_PROTOCOLS, legacy, false),
+            (legacy, ROOM_PROTOCOLS, false),
+            (ROOM_PROTOCOLS, ROOM_PROTOCOLS, true),
+        ] {
+            let local = SocketAddr::from((Ipv4Addr::LOCALHOST, 0));
+            let (server_config, pin) =
+                server_config_with_idle_timeout(IDLE_TIMEOUT_MS, host).unwrap();
+            let server = Endpoint::server(server_config, local).unwrap();
+            let client = Endpoint::client(local).unwrap();
+            let config = client_config_with_idle_timeout(
+                pin,
+                Arc::new(AtomicBool::new(false)),
+                IDLE_TIMEOUT_MS,
+                guest,
+            )
+            .unwrap();
+            let dial = client
+                .connect_with(config, server.local_addr().unwrap(), SERVER_NAME)
+                .unwrap();
+            let (a, b) = tokio::time::timeout(Duration::from_secs(5), async {
+                tokio::join!(dial, async { server.accept().await.unwrap().await })
+            })
+            .await
+            .unwrap();
+            assert_eq!(supports_chat(&a.unwrap()), chat);
+            assert_eq!(supports_chat(&b.unwrap()), chat);
+        }
+    }
 
     #[test]
     fn recognizes_direct_public_address_ranges() {

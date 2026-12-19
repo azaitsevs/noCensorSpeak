@@ -93,6 +93,7 @@ impl Window {
                 level: 0.0,
                 ptt_down: false,
                 activity: HashMap::new(),
+                chat: Default::default(),
                 gains: HashMap::new(),
                 selected: None,
                 reconnecting: false,
@@ -115,6 +116,10 @@ impl Window {
     }
 
     fn run(&mut self, events: Vec<Input>) {
+        self.render(events, false);
+    }
+
+    fn render(&mut self, events: Vec<Input>, inspect_layout: bool) {
         let mut input = RawInput {
             screen_rect: Some(egui::Rect::from_min_size(Pos2::ZERO, self.size)),
             system_theme: Some(egui::Theme::Light),
@@ -127,9 +132,26 @@ impl Window {
             .get_mut(&egui::ViewportId::ROOT)
             .unwrap()
             .native_pixels_per_point = Some(self.scale);
+        // The Windows end-of-pass shaper replaces Indic and RTL labels with textures.
+        // Inspect their text and clipping bounds before that conversion.
+        let mut layout = Vec::new();
         self.output = self.ctx.run(input, |ctx| {
-            eframe::App::update(&mut self.app, ctx, &mut self.frame)
+            eframe::App::update(&mut self.app, ctx, &mut self.frame);
+            if inspect_layout {
+                layout.clear();
+                let layers: Vec<_> = ctx.memory(|memory| memory.layer_ids().collect());
+                ctx.graphics(|graphics| {
+                    for layer in layers {
+                        if let Some(paint) = graphics.get(layer) {
+                            layout.extend(paint.all_entries().cloned());
+                        }
+                    }
+                });
+            }
         });
+        if inspect_layout {
+            self.output.shapes = layout;
+        }
     }
 
     fn label_rect(&self, label: &str) -> Option<(egui::Rect, egui::Rect)> {
@@ -348,6 +370,41 @@ fn participant_named_after_a_ui_action_keeps_their_name() {
     assert!(window.fully_visible_label("Participants").is_some());
     assert!(window.fully_visible_label(username).is_some());
     assert!(window.label("Create room").is_none());
+}
+
+#[test]
+fn chat_controls_fit_in_each_language_and_do_not_translate_messages() {
+    let registry = Registry::new();
+    let _primary = registry.launch();
+    let mut window = Window::new(registry.launch());
+    window.click("Открыть отдельное окно");
+    window.app.own = 1;
+    window.app.page = Page::Room;
+    window.app.chat.available = true;
+    window.app.chat.open = true;
+    let literal = "Создать комнату";
+    window.app.chat.receive(
+        crate::network::ChatLine {
+            id: 2,
+            name: "Friend".into(),
+            text: literal.into(),
+        },
+        1,
+    );
+    for &language in Language::ALL {
+        window.app.cfg.language = language;
+        for (width, scale) in [(352., 1.), (440., 1.5), (540., 2.)] {
+            window.size = egui::vec2(width, 552.);
+            window.scale = scale;
+            window.run(Vec::new());
+            window.render(Vec::new(), true);
+            for label in ["К комнате", "Отправить", "Сообщение"] {
+                let translated = crate::i18n::tr(label);
+                assert!(window.fully_visible_label(translated).is_some(), "{language:?} {width} {translated}");
+            }
+            assert!(window.fully_visible_label(literal).is_some());
+        }
+    }
 }
 
 #[test]
@@ -693,6 +750,23 @@ fn enters_a_name_hosts_joins_and_leaves_a_room() {
     assert!(guest.app.key.is_empty());
     assert!(guest.label("Хост smoke · создатель комнаты").is_some());
     host.wait_for(|window| window.label("Гость smoke").is_some());
+
+    guest.click("Чат");
+    guest.run(Vec::new());
+    guest.enter("Сообщение", "Привет из комнаты!");
+    guest.click("Отправить");
+    host.wait_for(|window| window.label("Чат · 1").is_some());
+    host.click("Чат · 1");
+    host.wait_for(|window| window.label("Привет из комнаты!").is_some());
+    host.enter("Сообщение", "Вижу!");
+    host.run(vec![Input::Key {
+        key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE,
+    }]);
+    guest.wait_for(|window| window.label("Вижу!").is_some());
+    guest.click("К комнате");
+    host.click("К комнате");
+    guest.run(Vec::new());
+    host.run(Vec::new());
 
     assert!(guest.label("Копировать адрес").is_none());
     host.click("Поделиться игрой…");

@@ -374,6 +374,7 @@ async fn run_sessions(
         };
 
         while channels.outgoing.try_recv().is_ok() {}
+        while channels.outgoing_chat.try_recv().is_ok() {}
         channels.ui.last_rtt_ms = None;
         channels
             .notify(Event::Ready {
@@ -626,13 +627,18 @@ async fn run_room(
     sync_sources(&mut sources, &members, id);
     channels.ui.publish(members);
     let (roster, mut updated) = watch::channel(Vec::new());
-    let reader = read_room_control(id, recv, roster, &connection);
+    let available = transport::supports_chat(&connection);
+    channels.notify(Event::ChatAvailable(available)).await;
+    let (messages, mut incoming) = tokio::sync::mpsc::channel(64);
+    let reader = read_room_control(id, recv, roster, &connection, available.then_some(messages));
     let writer = write_local_control(
         send,
         channels.local_state.clone(),
         channels.ended.clone(),
         sent_state,
         &connection,
+        &mut channels.outgoing_chat,
+        available,
     );
     tokio::pin!(reader, writer);
     let mut quality = tokio::time::interval(Duration::from_secs(1));
@@ -648,6 +654,7 @@ async fn run_room(
     let exit = loop {
         channels.ui.flush();
         tokio::select! {
+            Some(line) = incoming.recv(), if available => channels.ui.chat(line),
             exit = &mut reader => break exit,
             exit = &mut writer => break exit,
             error = connection.closed() => break connection_failure(&error).into(),
@@ -745,12 +752,22 @@ async fn read_room_control(
     mut recv: RecvStream,
     roster: watch::Sender<Vec<Member>>,
     connection: &Connection,
+    chat: Option<tokio::sync::mpsc::Sender<super::ChatLine>>,
 ) -> Exit {
     let mut rate = protocol::Rate::new(128.0, 100.0);
+    let mut chat_rate = protocol::Rate::new(80.0, 32.0);
     loop {
         match protocol::read(&mut recv).await {
             Ok(Control::Members(members)) if rate.allow() && members.iter().any(|m| m.id == id) => {
                 roster.send_replace(members);
+            }
+            Ok(Control::ChatDelivery(line)) if chat_rate.allow() => {
+                let Some(tx) = &chat else {
+                    return Exit::Closed(FrameError::Invalid.message());
+                };
+                if tx.send(line).await.is_err() {
+                    return Exit::Left;
+                }
             }
             Ok(Control::RoomClosed) => return Exit::RoomClosed,
             Err(FrameError::Io) => return close_or_reconnect(connection).await,
@@ -766,6 +783,8 @@ async fn write_local_control(
     mut ended: watch::Receiver<()>,
     mut sent: State,
     connection: &Connection,
+    chat: &mut tokio::sync::mpsc::Receiver<String>,
+    available: bool,
 ) -> Exit {
     loop {
         if ended.has_changed().is_err() {
@@ -773,20 +792,22 @@ async fn write_local_control(
             return Exit::Left;
         }
         let current = *state.borrow_and_update();
-        if current != sent {
-            let message = Control::UserState(current);
-            let write = tokio::select! {
-                _ = ended.changed() => return Exit::Left,
-                result = tokio::time::timeout(HANDSHAKE_TIMEOUT, protocol::write(&mut send, &message)) => result,
-            };
-            if !matches!(write, Ok(Ok(()))) {
-                return close_or_reconnect(connection).await;
-            }
+        let message = if current != sent {
             sent = current;
-        }
-        tokio::select! {
-            _ = ended.changed() => {},
-            _ = state.changed() => {},
+            Control::UserState(current)
+        } else {
+            tokio::select! {
+                _ = ended.changed() => continue,
+                _ = state.changed() => continue,
+                Some(text) = chat.recv(), if available => Control::ChatSend(text),
+            }
+        };
+        let write = tokio::select! {
+            _ = ended.changed() => return Exit::Left,
+            result = tokio::time::timeout(HANDSHAKE_TIMEOUT, protocol::write(&mut send, &message)) => result,
+        };
+        if !matches!(write, Ok(Ok(()))) {
+            return close_or_reconnect(connection).await;
         }
     }
 }

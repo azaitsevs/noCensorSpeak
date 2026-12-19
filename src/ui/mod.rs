@@ -1,3 +1,4 @@
+mod chat;
 mod game;
 mod home;
 mod licenses;
@@ -73,6 +74,7 @@ pub struct App {
     level: f32,
     ptt_down: bool,
     activity: HashMap<u64, Instant>,
+    chat: chat::Chat,
     gains: HashMap<u64, f32>,
     selected: Option<u64>,
     reconnecting: bool,
@@ -177,6 +179,7 @@ impl App {
             level: 0.,
             ptt_down: false,
             activity: HashMap::new(),
+            chat: Default::default(),
             gains: HashMap::new(),
             selected: None,
             reconnecting: false,
@@ -224,6 +227,7 @@ impl App {
         self.checking = false;
         self.level = 0.;
         self.members.clear();
+        self.chat = Default::default();
         self.gains.clear();
         self.activity.clear();
         self.selected = None;
@@ -350,6 +354,8 @@ impl App {
                         self.send(Command::Gain(id, gain));
                     }
                 }
+                Update::Room(Event::ChatAvailable(enabled)) => self.chat.available = enabled,
+                Update::Room(Event::Chat(line)) => self.chat.receive(line, self.own),
                 Update::Room(Event::Members(list)) => {
                     self.activity
                         .retain(|id, _| list.iter().any(|m| m.id == *id));
@@ -485,7 +491,7 @@ impl App {
     }
 
     fn room(&mut self, ui: &mut Ui) {
-        title(ui, "Голосовая комната");
+        self.chat.navigation(ui);
         ui.horizontal(|ui| {
             dot(
                 ui,
@@ -513,6 +519,15 @@ impl App {
         } else if let Some(route) = self.guest_route {
             note(ui, route);
         }
+        if self.chat.open {
+            self.conversation(ui);
+        } else {
+            self.room_details(ui);
+        }
+        self.room_controls(ui);
+    }
+
+    fn room_details(&mut self, ui: &mut Ui) {
         if let Some(invite) = &self.invite {
             card(ui, |ui| {
                 caption(ui, "Ключ приглашения");
@@ -616,7 +631,7 @@ impl App {
                         let mut pct = (*gain * 100.).round() as i32;
                         if ui
                             .add(
-                                egui::Slider::new(&mut pct, 0..=200)
+                                egui::Slider::new(&mut pct, 0..=audio::MAX_PEER_PERCENT)
                                     .suffix(" %")
                                     .text(tr("У меня")),
                             )
@@ -640,6 +655,9 @@ impl App {
             }
         });
         ui.add_space(2.);
+    }
+
+    fn room_controls(&mut self, ui: &mut Ui) {
         ui.horizontal_wrapped(|ui| {
             if theme::toggle(
                 ui,
@@ -686,8 +704,10 @@ impl App {
                 ),
             );
         }
-        if let Some(command) = self.game.show(ui, self.host) {
-            self.send(command);
+        if !self.chat.open {
+            if let Some(command) = self.game.show(ui, self.host) {
+                self.send(command);
+            }
         }
         ui.add_space(2.);
         if action(
@@ -780,6 +800,10 @@ impl eframe::App for App {
                     self.screen_content(ui)
                 });
             });
+        // Keep global push-to-talk available in games, but not while editing text here.
+        if let Some(session) = self.session.as_mut() {
+            session.set_typing(ctx.input(|i| i.focused) && ctx.wants_keyboard_input());
+        }
     }
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.key.zeroize();
@@ -804,7 +828,7 @@ impl App {
             ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
         }
         egui::ScrollArea::vertical()
-            .id_salt((&self.page, self.settings, self.settings_tab))
+            .id_salt((&self.page, self.settings, self.settings_tab, self.chat.open))
             .auto_shrink([false, false])
             .show(ui, |ui| {
                 if self.fatal {

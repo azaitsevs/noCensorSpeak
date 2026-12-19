@@ -241,5 +241,14 @@
   "Лицензии сторонних компонентов": "Lisensi komponen pihak ketiga",
   "{label} · {status}": "{label} · {status}",
   "noCensorSpeak · Компоненты сборки Windows x64": "noCensorSpeak · Komponen build Windows x64",
-  "noCensorSpeak · Компоненты поиска участников (Windows x64)": "noCensorSpeak · Komponen pencarian peserta (Windows x64)"
+  "noCensorSpeak · Компоненты поиска участников (Windows x64)": "noCensorSpeak · Komponen pencarian peserta (Windows x64)",
+  "Чат": "Obrolan",
+  "Чат комнаты": "Obrolan ruang",
+  "К комнате": "Kembali",
+  "Сообщение": "Pesan",
+  "Отправить": "Kirim",
+  "Для чата создателю комнаты нужно обновить приложение.": "Host perlu memperbarui aplikasi untuk mengaktifkan obrolan.",
+  "Сообщения видны участникам с поддержкой чата и исчезнут при выходе.": "Peserta yang mendukung obrolan bisa melihat pesan. Riwayat Anda dihapus saat keluar.",
+  "Введите одну строку до 256 символов без управляющих знаков.": "Gunakan satu baris hingga 256 karakter tanpa karakter kontrol.",
+  "Сообщение не отправлено. Повторите позже.": "Pesan tidak terkirim. Coba lagi nanti."
 }

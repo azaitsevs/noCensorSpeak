@@ -173,6 +173,7 @@ pub(super) async fn run(
         })
         .await;
     channels.notify(Event::Route(route)).await;
+    channels.notify(Event::ChatAvailable(true)).await;
     channels.ui.publish(vec![room.host.clone()]);
 
     let result = loop {
@@ -201,7 +202,7 @@ pub(super) async fn run(
                 }
             }
             Some(request) = requests.recv() => {
-                if room.handle(request) {
+                if room.handle(request, &mut channels.ui) {
                     room.publish(&roster, channels);
                 }
             }
@@ -209,6 +210,9 @@ pub(super) async fn run(
                 if packet.received.elapsed() <= Duration::from_millis(120) {
                     room.relay(packet.id, packet.bytes, channels);
                 }
+            }
+            Some(text) = channels.outgoing_chat.recv() => {
+                room.chat(own_id, text, &mut channels.ui);
             }
             Some(packet) = channels.outgoing.recv() => {
                 if !channels.local_state.borrow().muted {
@@ -426,6 +430,7 @@ struct Room {
 }
 
 struct Peer {
+    chat: Option<mpsc::Sender<super::ChatLine>>,
     member: Member,
     connection: Connection,
 }
@@ -439,9 +444,32 @@ impl Room {
         channels.ui.publish(members);
     }
 
-    fn handle(&mut self, request: PeerControl) -> bool {
+    fn chat(&self, id: u64, text: String, ui: &mut super::UiEvents) {
+        // Only the host assigns the sender identity. Echo back to the author as confirmation.
+        let Some(author) = std::iter::once(&self.host)
+            .chain(self.guests.iter().map(|p| &p.member))
+            .find(|member| member.id == id)
+        else {
+            return;
+        };
+        let line = super::ChatLine {
+            id,
+            name: author.name.clone(),
+            text,
+        };
+        for peer in &self.guests {
+            if let Some(tx) = &peer.chat {
+                // A slow reader must not stall voice or the rest of the room.
+                let _ = tx.try_send(line.clone());
+            }
+        }
+        ui.chat(line);
+    }
+
+    fn handle(&mut self, request: PeerControl, ui: &mut super::UiEvents) -> bool {
         match request {
             PeerControl::Admit {
+                chat,
                 name,
                 state,
                 connection,
@@ -465,6 +493,7 @@ impl Room {
                     return false;
                 }
                 self.guests.push(Peer {
+                    chat,
                     member: Member {
                         id,
                         name,
@@ -474,6 +503,10 @@ impl Room {
                     connection,
                 });
                 true
+            }
+            PeerControl::Chat { id, text } => {
+                self.chat(id, text, ui);
+                false
             }
             PeerControl::State { id, state } => self
                 .guests
@@ -520,10 +553,15 @@ impl Room {
 
 enum PeerControl {
     Admit {
+        chat: Option<mpsc::Sender<super::ChatLine>>,
         name: String,
         state: State,
         connection: Connection,
         response: oneshot::Sender<Result<u64, Reject>>,
+    },
+    Chat {
+        id: u64,
+        text: String,
     },
     State {
         id: u64,
@@ -557,7 +595,13 @@ async fn run_peer(
         .ok()?
         .ok()?;
     let stable_id = connection.stable_id();
-    let admitted = tokio::time::timeout(HANDSHAKE_TIMEOUT, admit(&connection, &channels)).await;
+    let supports_chat = transport::supports_chat(&connection);
+    let (tx, chat) = mpsc::channel(64);
+    let admitted = tokio::time::timeout(
+        HANDSHAKE_TIMEOUT,
+        admit(&connection, &channels, supports_chat.then_some(tx)),
+    )
+    .await;
     drop(permit);
     if let Ok(Some((id, send, recv))) = admitted {
         let PeerChannels {
@@ -571,8 +615,8 @@ async fn run_peer(
         // Only admitted peers can allocate streams beyond the room control stream.
         transport::enable_game_streams(&connection, true);
         let code = tokio::select! {
-            code = read_control(id, recv, control) => code,
-            code = write_roster(id, send, roster, closing) => code,
+            code = read_control(id, recv, control, supports_chat) => code,
+            code = write_roster(id, send, roster, closing, chat) => code,
             _ = receive_voice(id, &connection, voice) => protocol::LEFT,
             _ = async {
                 game_proxy::serve_peer(connection.clone(), game).await;
@@ -590,6 +634,7 @@ async fn run_peer(
 async fn admit(
     connection: &Connection,
     channels: &PeerChannels,
+    chat: Option<mpsc::Sender<super::ChatLine>>,
 ) -> Option<(u64, SendStream, RecvStream)> {
     let (mut send, mut recv) = connection.accept_bi().await.ok()?;
     let requested = protocol::read(&mut recv).await;
@@ -612,6 +657,7 @@ async fn admit(
                 channels
                     .control
                     .send(PeerControl::Admit {
+                        chat,
                         name,
                         state,
                         connection: connection.clone(),
@@ -639,7 +685,9 @@ async fn read_control(
     id: u64,
     mut recv: RecvStream,
     control: mpsc::Sender<PeerControl>,
+    supports_chat: bool,
 ) -> quinn::VarInt {
+    let mut messages = Rate::new(8.0, 3.0);
     let mut updates = Rate::new(16.0, 10.0);
     loop {
         match protocol::read(&mut recv).await {
@@ -649,6 +697,11 @@ async fn read_control(
                     .await
                     .is_err()
                 {
+                    return protocol::LEFT;
+                }
+            }
+            Ok(Control::ChatSend(text)) if supports_chat && messages.allow() => {
+                if control.send(PeerControl::Chat { id, text }).await.is_err() {
                     return protocol::LEFT;
                 }
             }
@@ -663,6 +716,7 @@ async fn write_roster(
     mut send: SendStream,
     mut roster: watch::Receiver<Vec<Member>>,
     mut closing: watch::Receiver<bool>,
+    mut chat: mpsc::Receiver<super::ChatLine>,
 ) -> quinn::VarInt {
     if protocol::write(&mut send, &Control::Accepted(id))
         .await
@@ -670,21 +724,33 @@ async fn write_roster(
     {
         return protocol::LEFT;
     }
+    // Admission and roster publication can run on different tasks.
+    while !roster.borrow_and_update().iter().any(|m| m.id == id) {
+        tokio::select! {
+            _ = closing.changed() => return protocol::ROOM_CLOSED,
+            result = roster.changed() => if result.is_err() { return protocol::LEFT; },
+        }
+    }
+    let mut initial = true;
     loop {
         if *closing.borrow() {
             send_final_control(&mut send, Control::RoomClosed).await;
             return protocol::ROOM_CLOSED;
         }
-        let members = roster.borrow_and_update().clone();
-        if protocol::write(&mut send, &Control::Members(members))
-            .await
-            .is_err()
-        {
+        // Finish each complete frame before selecting again. Never cancel a partial write.
+        let message = if initial {
+            initial = false;
+            Control::Members(roster.borrow_and_update().clone())
+        } else {
+            tokio::select! {
+                biased;
+                _ = closing.changed() => continue,
+                Ok(()) = roster.changed() => Control::Members(roster.borrow_and_update().clone()),
+                Some(line) = chat.recv(), if !chat.is_closed() => Control::ChatDelivery(line),
+            }
+        };
+        if protocol::write(&mut send, &message).await.is_err() {
             return protocol::LEFT;
-        }
-        tokio::select! {
-            Ok(()) = roster.changed() => {},
-            _ = closing.changed() => {},
         }
     }
 }

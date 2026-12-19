@@ -10,6 +10,8 @@ mod resample;
 mod vad;
 mod worker;
 
+pub const MAX_PEER_PERCENT: i32 = 400;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver};
@@ -259,7 +261,7 @@ impl Audio {
         if !gain.is_finite() {
             return;
         }
-        let gain = gain.clamp(0.0, 2.0);
+        let gain = gain.clamp(0.0, MAX_PEER_PERCENT as f32 / 100.0);
         self.change(|controls| controls.gains.insert(id, gain) != Some(gain));
     }
 

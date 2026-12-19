@@ -241,5 +241,14 @@
   "Лицензии сторонних компонентов": "Licencias de terceros",
   "{label} · {status}": "{label} · {status}",
   "noCensorSpeak · Компоненты сборки Windows x64": "noCensorSpeak · Componentes de la compilación para Windows x64",
-  "noCensorSpeak · Компоненты поиска участников (Windows x64)": "noCensorSpeak · Componentes de detección de participantes (Windows x64)"
+  "noCensorSpeak · Компоненты поиска участников (Windows x64)": "noCensorSpeak · Componentes de detección de participantes (Windows x64)",
+  "Чат": "Chat",
+  "Чат комнаты": "Chat de la sala",
+  "К комнате": "Volver a la sala",
+  "Сообщение": "Mensaje",
+  "Отправить": "Enviar",
+  "Для чата создателю комнаты нужно обновить приложение.": "El anfitrión debe actualizar la aplicación para activar el chat.",
+  "Сообщения видны участникам с поддержкой чата и исчезнут при выходе.": "Los participantes con chat pueden ver los mensajes. Tu historial se borra al salir.",
+  "Введите одну строку до 256 символов без управляющих знаков.": "Escribe una línea de hasta 256 caracteres sin caracteres de control.",
+  "Сообщение не отправлено. Повторите позже.": "No se envió el mensaje. Inténtalo más tarde."
 }

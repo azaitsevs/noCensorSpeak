@@ -21,7 +21,7 @@
     <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-noCensorSpeak.exe-db2777?style=for-the-badge&logo=windows&logoColor=ffffff&labelColor=281748" alt="Download noCensorSpeak.exe" />
   </a>
   <img src="https://img.shields.io/badge/Windows-x64%20%C2%B7%20Single%20EXE-0284c7?style=for-the-badge&labelColor=281748" alt="Windows x64 · Single EXE" />
-  <img src="https://img.shields.io/badge/Version-0.2.9-7c3aed?style=for-the-badge&labelColor=281748" alt="Version 0.2.9" />
+  <img src="https://img.shields.io/badge/Version-0.3.0-7c3aed?style=for-the-badge&labelColor=281748" alt="Version 0.3.0" />
   <img src="https://img.shields.io/badge/Room-Up%20to%208%20People-db2777?style=for-the-badge&labelColor=281748" alt="Room Up to 8 People" />
   <img src="https://img.shields.io/badge/Stack-Rust%20%C2%B7%20QUIC%20%C2%B7%20Opus-9333ea?style=for-the-badge&logo=rust&logoColor=ffffff&labelColor=281748" alt="Stack Rust · QUIC · Opus" />
   <img src="https://img.shields.io/badge/License-Source--Available-10b981?style=for-the-badge&labelColor=281748" alt="License Source-Available" />
@@ -43,7 +43,7 @@
   <img src="./docs/images/social-preview.png" alt="noCensorSpeak for Windows with a two-person voice room open." width="100%" />
 </p>
 
-noCensorSpeak 0.2.9 是专为 Windows x64 小团队打造的轻量语音房客户端，单文件 noCensorSpeak.exe 即可运行且无需注册账号。一人创建房间并发送邀请密钥，最多 7 位好友（共 8 人）即可通过 QUIC/TLS 1.3 与 Opus 语音连麦；房主还可以在同一房间内将本机游戏服务器共享给队友，无需安装虚拟网卡。
+noCensorSpeak 0.3.0 是专为 Windows x64 小团队打造的轻量语音房客户端，单文件 noCensorSpeak.exe 即可运行且无需注册账号。一人创建房间并发送邀请密钥，最多 7 位好友（共 8 人）即可通过 QUIC/TLS 1.3 与 Opus 语音连麦；房主还可以在同一房间内将本机游戏服务器共享给队友，无需安装虚拟网卡。
 
 <table>
   <tr>
@@ -61,7 +61,7 @@ noCensorSpeak 0.2.9 是专为 Windows x64 小团队打造的轻量语音房客�
         <li>基于 Rust + egui/eframe 的单文件 noCensorSpeak.exe（Windows x64）— 零账号门槛，自动准备内置 HyperDHT 网络模块。</li>
         <li>Opus（16–32 kbps）语音与游戏流量在每位访客与房主之间均经 QUIC/TLS 1.3 加密，并校验邀请中的证书指纹。</li>
         <li>内置 Share a game… 游戏端口共享：为每位访客分配专属本地 IPv4 地址，直连游戏无需安装虚拟网卡。</li>
-        <li>内置 11 种界面语言、一键 Set up automatically 自动音频配置、麦克风自测、单人 0–200% 独立音量与系统托盘常驻。</li>
+        <li>内置 11 种界面语言、一键 Set up automatically 自动音频配置、麦克风自测、单人 0–400% 独立音量与系统托盘常驻。</li>
       </ul>
     </td>
   </tr>
@@ -93,9 +93,10 @@ noCensorSpeak 0.2.9 是专为 Windows x64 小团队打造的轻量语音房客�
 
 ### `02` &nbsp; 语音房间内管理（最多 8 人）
 
-每个房间最多容纳 8 人（含房主）。成员列表清晰显示房主标识、正在说话指示、静音状态以及访客延迟；点击任意成员即可单独调节音量（0–200%）或本地静音。
+每个房间最多容纳 8 人（含房主）。成员列表清晰显示房主标识、正在说话指示、静音状态以及访客延迟；点击任意成员即可单独调节音量（0–400%）或本地静音。
 
-- 支持为每位成员单独调节 0–200% 音量或仅对自己静音，不影响其他成员的收听效果。
+- 支持为每位成员单独调节 0–400% 音量或仅对自己静音，不影响其他成员的收听效果。
+- 在语音房中打开**聊天**，按 Enter 或点击**发送**即可发送最多 256 个字符。房主通过加密连接转发消息。客户端仅在内存中保留最近 100 条消息，退出房间后清空。新成员看不到加入前的消息。房主和使用聊天的成员均需升级到 0.3.0 或更高版本。
 - 在 Windows 上点击窗口关闭按钮会最小化到系统托盘并保持通话不断线。
 - 点击 Close room 将向所有成员发送关闭提示并彻底结束房间，旧密钥随即失效。
 
@@ -139,7 +140,7 @@ noCensorSpeak 0.2.9 是专为 Windows x64 小团队打造的轻量语音房客�
 
 - 内置 11 种语言：English、简体中文、印地语、西班牙语、阿拉伯语、法语、孟加拉语、巴西葡萄牙语、印尼语、乌尔都语与俄语（统一从左至右布局）。
 - 再次启动程序时可选择开启带有独立昵称与音频设备的临时窗口（退出即失效），方便同一台电脑上多人切换使用。
-- Profile 页面提供版本号（0.2.9）、组件许可查看（Licenses）以及保留当前语言的恢复默认设置（Restore defaults）。
+- Profile 页面提供版本号（0.3.0）、组件许可查看（Licenses）以及保留当前语言的恢复默认设置（Restore defaults）。
 
 <p align="center">
   <a href="./docs/images/settings-en.png"><img src="./docs/images/settings-en.png" alt="个人资料与语言设置（已选 English，临时配置提示，版本 0.2.9）" width="400" /></a>

@@ -28,6 +28,8 @@ pub enum Start {
 }
 
 pub enum Command {
+    Chat(String),
+    Typing(bool),
     ShareGame(Option<u16>),
     Settings(AudioSettings),
     State {
@@ -55,6 +57,7 @@ pub enum Update {
 pub struct Session {
     events: Arc<Mutex<VecDeque<Update>>>,
     tx: Sender<Command>,
+    typing: bool,
     worker: Option<thread::JoinHandle<()>>,
 }
 
@@ -73,12 +76,28 @@ impl Session {
                 let emit = |event| {
                     let mut pending = updates.lock().unwrap();
                     let wake = pending.is_empty();
+                    // Chat is ordered. Do not coalesce it with other lines while minimized.
+                    if matches!(event, Update::Room(network::Event::Chat(_))) {
+                        let is_chat =
+                            |item: &Update| matches!(item, Update::Room(network::Event::Chat(_)));
+                        if pending.iter().filter(|item| is_chat(item)).count()
+                            >= network::CHAT_HISTORY
+                        {
+                            if let Some(oldest) = pending.iter().position(is_chat) {
+                                pending.remove(oldest);
+                            }
+                        }
+                    }
                     // A minimized window needs the latest levels, roster and status only.
                     pending.retain(|prior| match (prior, &event) {
                         (Update::Speaking(a), Update::Speaking(b)) => a != b,
                         (Update::Speaking(id), Update::Room(network::Event::Members(m))) => {
                             m.iter().any(|p| p.id == *id)
                         }
+                        (
+                            Update::Room(network::Event::Chat(_)),
+                            Update::Room(network::Event::Chat(_)),
+                        ) => true,
                         (Update::Room(a), Update::Room(b)) => {
                             std::mem::discriminant(a) != std::mem::discriminant(b)
                         }
@@ -129,8 +148,16 @@ impl Session {
         Ok(Self {
             events,
             tx,
+            typing: false,
             worker: Some(worker),
         })
+    }
+
+    pub fn set_typing(&mut self, typing: bool) {
+        if self.typing != typing {
+            self.typing = typing;
+            self.send(Command::Typing(typing));
+        }
     }
 
     pub fn send(&self, command: Command) {
@@ -171,13 +198,14 @@ fn ptt_held(_: &str, focused: bool) -> bool {
 }
 
 fn run(
-    net: Option<Network>,
+    mut net: Option<Network>,
     mut settings: AudioSettings,
     commands: Receiver<Command>,
     emit: impl Fn(Update),
     notify_room_closed: impl FnOnce(&AudioSettings, bool),
 ) {
     let mut mic_check = net.is_none();
+    let mut typing = false;
     let mut ready = false;
     let mut audio = None;
     let mut muted = false;
@@ -214,6 +242,14 @@ fn run(
                 for cmd in std::iter::once(first).chain(commands.try_iter()) {
                     match cmd {
                         Command::Stop => return,
+                        Command::Typing(active) => typing = active,
+                        Command::Chat(text) => {
+                            if !ready || !net.as_mut().is_some_and(|net| net.send_chat(text)) {
+                                emit(Update::Warning(
+                                    "Сообщение не отправлено. Повторите позже.".into(),
+                                ));
+                            }
+                        }
                         Command::ShareGame(port) => {
                             if let Some(n) = &net {
                                 n.share_game(port);
@@ -256,6 +292,7 @@ fn run(
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         let held = matches!(settings.mode, VoiceMode::PushToTalk)
+            && !typing
             && ptt_held(&settings.push_to_talk_key, focused_ptt);
         let state = (muted, deaf, held);
         if last_state != Some(state) {
