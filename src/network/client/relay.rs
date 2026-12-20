@@ -107,7 +107,10 @@ pub(super) async fn connect_invite(
     );
     progress(START_DISCOVERY);
     let local = endpoint.local_addr().map_err(|_| Failure::Transient)?;
-    let (bridge, address) = timeout(START_TIMEOUT, open_bridge(local, relay))
+    let bridge = Bridge::guest(local, relay.pv5.host_dht_public_key)
+        .await
+        .map_err(Failure::Discovery)?;
+    let (bridge, address) = timeout(START_TIMEOUT, open_bridge(bridge, relay))
         .await
         .map_err(|_| Failure::Discovery(START_ERROR.to_owned()))?
         .map_err(Failure::Discovery)?;
@@ -196,11 +199,10 @@ async fn observe_route(
 }
 
 async fn open_bridge(
-    local: SocketAddr,
+    mut bridge: Bridge,
     relay: &Invitation,
 ) -> Result<(Bridge, SocketAddr), String> {
     let invite = &relay.pv5;
-    let mut bridge = Bridge::guest(local, invite.host_dht_public_key).await?;
     let invite_relays: Vec<Value> = invite
         .relays
         .iter()

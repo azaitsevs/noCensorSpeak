@@ -21,7 +21,7 @@
     <img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-noCensorSpeak.exe-db2777?style=for-the-badge&logo=windows&logoColor=ffffff&labelColor=281748" alt="Download noCensorSpeak.exe" />
   </a>
   <img src="https://img.shields.io/badge/Windows-x64%20%C2%B7%20Single%20EXE-0284c7?style=for-the-badge&labelColor=281748" alt="Windows x64 · Single EXE" />
-  <img src="https://img.shields.io/badge/Version-0.3.1-7c3aed?style=for-the-badge&labelColor=281748" alt="Version 0.3.1" />
+  <img src="https://img.shields.io/badge/Version-0.3.2-7c3aed?style=for-the-badge&labelColor=281748" alt="Version 0.3.2" />
   <img src="https://img.shields.io/badge/Room-Up%20to%208%20People-db2777?style=for-the-badge&labelColor=281748" alt="Room Up to 8 People" />
   <img src="https://img.shields.io/badge/Stack-Rust%20%C2%B7%20QUIC%20%C2%B7%20Opus-9333ea?style=for-the-badge&logo=rust&logoColor=ffffff&labelColor=281748" alt="Stack Rust · QUIC · Opus" />
   <img src="https://img.shields.io/badge/License-Source--Available-10b981?style=for-the-badge&labelColor=281748" alt="License Source-Available" />
@@ -43,9 +43,11 @@
   <img src="./docs/images/social-preview.png" alt="noCensorSpeak for Windows with a two-person voice room open." width="100%" />
 </p>
 
-noCensorSpeak 0.3.1 是专为 Windows x64 小团队打造的轻量语音房客户端，单文件 noCensorSpeak.exe 即可运行且无需注册账号。一人创建房间并发送邀请密钥，最多 7 位好友（共 8 人）即可通过 QUIC/TLS 1.3 与 Opus 语音连麦；房主还可以在同一房间内将本机游戏服务器共享给队友，无需安装虚拟网卡。
+noCensorSpeak 0.3.2 是专为 Windows x64 小团队打造的轻量语音房客户端，单文件 noCensorSpeak.exe 即可运行且无需注册账号。一人创建房间并发送邀请密钥，最多 7 位好友（共 8 人）即可通过 QUIC/TLS 1.3 与 Opus 语音连麦；房主还可以在同一房间内将本机游戏服务器共享给队友，无需安装虚拟网卡。
 
 Windows 版会在启动时向 GitHub 公开的发布接口查询最新稳定版。GitHub 可见连接 IP，查询不发送昵称、邀请密钥或聊天内容。新版本可用时，点击顶部的**安装更新**，也可在**设置 → 个人资料**重新检查。下载在后台进行，离开房间后应用会核对 GitHub 发布信息中的 SHA-256，备份旧文件至 UpdateBackup 并重启。0.3.0 及更早版本需要手动下载一次。
+
+在 **0.3.2** 中，自动模式下的本地语音服务就绪后即可进入房间。等待邀请密钥生成时，您可以聊天或调整音频。请等到显示复制密钥按钮后再邀请朋友。仅使用中继的房间仍需等待注册成功。网络模块文件在每次启动时只准备一次，更新会保留本地配置的名称和图标。
 
 <table>
   <tr>
@@ -143,7 +145,7 @@ Windows 版会在启动时向 GitHub 公开的发布接口查询最新稳定版�
 
 - 内置 11 种语言：English、简体中文、印地语、西班牙语、阿拉伯语、法语、孟加拉语、巴西葡萄牙语、印尼语、乌尔都语与俄语（统一从左至右布局）。
 - 再次启动程序时可选择开启带有独立昵称与音频设备的临时窗口（退出即失效），方便同一台电脑上多人切换使用。
-- Profile 页面提供版本号（0.3.1）、组件许可查看（Licenses）以及保留当前语言的恢复默认设置（Restore defaults）。
+- Profile 页面提供版本号（0.3.2）、组件许可查看（Licenses）以及保留当前语言的恢复默认设置（Restore defaults）。
 
 <p align="center">
   <a href="./docs/images/settings-en.png"><img src="./docs/images/settings-en.png" alt="个人资料与语言设置（已选 English，临时配置提示，版本 0.2.9）" width="400" /></a>

@@ -82,11 +82,6 @@ pub(super) async fn run(
     )?;
     let invite = Arc::new(Invite::new(advertised, fingerprint)?);
     let own_id = new_id(|_| false)?;
-    let lease = match gateway.filter(|_| supports_ipv4) {
-        Some(gateway) => Lease::setup(gateway, advertised.port(), &mut channels.ended).await,
-        None => None,
-    };
-    let mapped_address = lease.as_ref().map(Lease::address);
     let local_state = *channels.local_state.borrow_and_update();
     let host = Member {
         id: own_id,
@@ -101,8 +96,20 @@ pub(super) async fn run(
     };
     let (roster, roster_rx) = watch::channel(vec![room.host.clone()]);
     let (closing, closing_rx) = watch::channel(false);
-    let (routes, mut route_updates) = watch::channel(mapped_address);
-    let lease_worker = lease.map(|lease| tokio::spawn(lease.maintain(routes, closing.subscribe())));
+    let (routes, mut route_updates) = watch::channel(None);
+    let mut initial_routes = route_updates.clone();
+    let lease_worker = gateway.filter(|_| supports_ipv4).map(|gateway| {
+        let mut ended = channels.ended.clone();
+        let closed = closing.subscribe();
+        tokio::spawn(async move {
+            let lease = Lease::setup(gateway, advertised.port(), &mut ended).await;
+            // Publish even a negative result to unblock the initial route choice.
+            routes.send_replace(lease.as_ref().map(Lease::address));
+            if let Some(lease) = lease {
+                lease.maintain(routes, closed).await;
+            }
+        })
+    });
     let (control, mut requests) = mpsc::channel(32);
     let (voice, mut received_voice) = mpsc::channel(48);
     let (game, game_rx) = watch::channel(None);
@@ -123,66 +130,89 @@ pub(super) async fn run(
 
     let invitation =
         |mapped| direct_invitation(&invite, mapped, &public_addresses, external.is_some());
-    let (mut key, mut route) = invitation(mapped_address);
+    // Start the live room once the QUIC endpoint exists. Router discovery and
+    // relay registration can take seconds, and must not block chat or controls.
     let discover = allow_discovery && supports_ipv4;
     let loopback = std::net::SocketAddr::from(([127, 0, 0, 1], advertised.port()));
     let mut starting = JoinSet::new();
-    let mut announcement = None;
+    let mut announcement: Option<Announcement> = None;
+    let early = !relay_required && (discover || lease_worker.is_some());
+    if early {
+        channels.notify(Event::Ready { own_id, invite: None }).await;
+        channels.notify(Event::ChatAvailable(true)).await;
+        channels.ui.publish(vec![room.host.clone()]);
+    }
     #[cfg(windows)]
-    if let Some(profile) = relay_profile {
-        channels
-            .ui
-            .send(Event::Connecting("Регистрируем комнату на ретрансляторе…"));
-        let start_relay = async {
-            if !discover {
-                return Err(relay::START_ERROR.into());
-            }
-            let relay = relay::Announcement::start(loopback, &invite, profile).await?;
-            let address = relay_address(
-                advertised,
-                mapped_address,
-                &public_addresses,
-                relay_required,
-            );
-            let key = relay.invitation(&invite, address)?;
-            Ok((relay, key))
-        };
-        let result = tokio::select! {
-            _ = channels.ended.changed() => return Ok(()),
-            result = start_relay => result,
-        };
-        match result {
-            Ok((relay, relay_key)) => {
-                (key, route) = (relay_key, DirectRoute::RelayAvailable);
-                announcement = Some(Announcement::Relay(relay));
-            }
-            Err(error) if relay_required => return Err(error),
-            Err(_) => channels.notify(Event::RelayUnavailable).await,
-        }
+    if relay_required {
+        channels.ui.send(Event::Connecting("Регистрируем комнату на ретрансляторе…"));
     }
-    if announcement.is_none() && discover && route == DirectRoute::LocalOnly {
-        let result = tokio::select! {
-            _ = channels.ended.changed() => return Ok(()),
-            result = Announcement::start(loopback) => result,
+
+    let mapping_requested = lease_worker.is_some();
+    let mut initializing = true;
+    let initial = async {
+        let mapping = async {
+            if mapping_requested {
+                let _ = initial_routes.changed().await;
+            }
         };
-        announcement = result.ok();
-        (key, route) = discovery_invitation(&invite, announcement.as_ref());
-    }
-    channels
-        .notify(Event::Ready {
-            own_id,
-            invite: Some(key),
-        })
-        .await;
-    channels.notify(Event::Route(route)).await;
-    channels.notify(Event::ChatAvailable(true)).await;
-    channels.ui.publish(vec![room.host.clone()]);
+        #[cfg(windows)]
+        let register = async {
+            match relay_profile {
+                Some(profile) if discover => relay::Announcement::start(loopback, &invite, profile)
+                    .await
+                    .map(|relay| Some(Announcement::Relay(relay))),
+                Some(_) => Err(relay::START_ERROR.to_owned()),
+                None => Ok(None),
+            }
+        };
+        #[cfg(not(windows))]
+        let register = async { Ok::<Option<Announcement>, String>(None) };
+        let ((), registered) = tokio::join!(mapping, register);
+        registered
+    };
+    tokio::pin!(initial);
 
     let result = loop {
         channels.ui.flush();
         tokio::select! {
             _ = channels.ended.changed() => break Ok(()),
-            incoming = endpoint.accept() => {
+            registration = &mut initial, if initializing => {
+                initializing = false;
+                let mapped = *route_updates.borrow_and_update();
+                let (mut key, mut route) = invitation(mapped);
+                #[cfg(windows)]
+                match registration {
+                    Ok(Some(Announcement::Relay(relay))) => {
+                        let address = relay_address(advertised, mapped, &public_addresses, relay_required);
+                        match relay.invitation(&invite, address) {
+                            Ok(relay_key) => {
+                                key = relay_key;
+                                route = DirectRoute::RelayAvailable;
+                                announcement = Some(Announcement::Relay(relay));
+                            }
+                            Err(error) if relay_required => break Err(error),
+                            Err(_) => channels.notify(Event::RelayUnavailable).await,
+                        }
+                    }
+                    Err(error) if relay_required => break Err(error),
+                    Err(_) => channels.notify(Event::RelayUnavailable).await,
+                    _ => {}
+                }
+                #[cfg(not(windows))]
+                let _ = registration;
+                if announcement.is_none() && discover && route == DirectRoute::LocalOnly {
+                    // Withhold the provisional LAN-only key until the P2P key is ready.
+                    starting.spawn(Announcement::start(loopback));
+                } else if early {
+                    channels.ui.route_changed(key, route);
+                } else {
+                    channels.notify(Event::Ready { own_id, invite: Some(key) }).await;
+                    channels.notify(Event::Route(route)).await;
+                    channels.notify(Event::ChatAvailable(true)).await;
+                    channels.ui.publish(vec![room.host.clone()]);
+                }
+            }
+            incoming = endpoint.accept(), if !initializing || early => {
                 let Some(incoming) = incoming else {
                     break Err(NETWORK_GONE.into());
                 };
@@ -241,7 +271,7 @@ pub(super) async fn run(
                 game.send_replace(port);
                 channels.ui.game_status(status);
             }
-            Ok(()) = route_updates.changed(), if lease_worker.is_some() => {
+            Ok(()) = route_updates.changed(), if !initializing && lease_worker.is_some() => {
                 let mapped = *route_updates.borrow_and_update();
                 #[cfg(windows)]
                 if let Some(Announcement::Relay(relay)) = &announcement {

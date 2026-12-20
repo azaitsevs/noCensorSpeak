@@ -63,17 +63,17 @@ impl Announcement {
         invite: &Invite,
         profile: NetworkProfile,
     ) -> Result<Self, String> {
-        tokio::time::timeout(START_TIMEOUT, Self::register(loopback, invite, profile))
+        let bridge = Bridge::host(loopback).await?;
+        tokio::time::timeout(START_TIMEOUT, Self::register(bridge, invite, profile))
             .await
             .map_err(|_| START_ERROR.to_owned())?
     }
 
     async fn register(
-        loopback: SocketAddr,
+        mut bridge: Bridge,
         invite: &Invite,
         profile: NetworkProfile,
     ) -> Result<Self, String> {
-        let mut bridge = Bridge::host(loopback).await?;
         let init = serde_json::json!({
             "v": 2,
             "cmd": "init",

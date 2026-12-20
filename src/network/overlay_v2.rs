@@ -109,7 +109,7 @@ impl Bridge {
                 while stop.recv_timeout(Duration::from_millis(80)) == Err(RecvTimeoutError::Timeout)
                     && matches!(child.0.try_wait(), Ok(None))
                 {}
-                // Process reaps the child before Runtime removes its private directory.
+                // Reap the child before releasing our lease on its runtime.
             })
             .map_err(|_| START_ERROR)?;
         let bridge = Self {
@@ -117,7 +117,10 @@ impl Bridge {
             reports,
             _lifetime: life,
         };
-        ready.await.map_err(|_| START_ERROR)??;
+        tokio::time::timeout(overlay_runtime::LOCAL_START_LIMIT, ready)
+            .await
+            .map_err(|_| START_ERROR)?
+            .map_err(|_| START_ERROR)??;
         Ok(bridge)
     }
 

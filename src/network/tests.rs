@@ -607,8 +607,24 @@ fn automatic_route_falls_back_when_router_ignores_requests() {
         panic!("expected an IPv4 mock router");
     };
     let started = Instant::now();
-    let host = auto_host(nat::Gateway::Test(gateway));
+    let mut host = auto_host(nat::Gateway::Test(gateway));
+    until(&host, |event| match event {
+        Event::Ready { invite, .. } => {
+            assert!(invite.is_none(), "must not expose a provisional key");
+            Some(())
+        }
+        Event::Closed(err) => panic!("host failed to start: {err}"),
+        _ => None,
+    });
+    let opened = started.elapsed();
+    assert!(host.send_chat("Ready before the router".into()));
+    until(&host, |event| match event {
+        Event::Chat(line) => Some(assert_eq!(line.text, "Ready before the router")),
+        Event::InviteChanged { .. } => panic!("room blocked on address discovery"),
+        _ => None,
+    });
     assert_ne!(host_invite(&host).address.port(), 0);
+    println!("Room open {opened:?}, fallback invite {:?}", started.elapsed());
     assert!(!mapped(&host));
     assert!(started.elapsed() < Duration::from_secs(3));
 }
@@ -679,6 +695,7 @@ fn auto_host(gateway: nat::Gateway) -> Network {
 
 fn host_invite(host: &Network) -> Invite {
     until(host, |event| match event {
+        Event::InviteChanged { invite } => Some(Invite::parse(&invite).unwrap()),
         Event::Ready {
             invite: Some(key), ..
         } => Some(Invite::parse(&key).unwrap()),

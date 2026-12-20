@@ -206,6 +206,8 @@ fn pv5_invitation_joins_with_ticket_and_keeps_game_stream_after_tls_drop() {
 
 #[test]
 fn auto_host_publishes_a_working_tcp_invite_when_dht_bootstrap_is_silent() {
+    // Measure the network deadline after local startup, just as on the home screen.
+    let _runtime = crate::overlay_runtime::prepare().unwrap();
     let mut relay = TestRelay::start();
     let blackhole = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     blackhole.set_nonblocking(true).unwrap();
@@ -221,10 +223,12 @@ fn auto_host_publishes_a_working_tcp_invite_when_dht_bootstrap_is_silent() {
     let started = Instant::now();
     let host = Network::host_without_mapping("Хост".into(), 0).unwrap();
     let key = wait_for(&host, |event| match event {
+        Event::InviteChanged { invite } => Some(invite),
         Event::Ready { invite, .. } => invite,
         _ => None,
     });
     let elapsed = started.elapsed();
+    println!("TCP invitation with unresponsive DHT: {elapsed:?}");
     assert!(elapsed < Duration::from_secs(12), "host took {elapsed:?}");
     assert!(blackhole.recv_from(&mut [0; 2048]).unwrap().0 > 0);
     let invite = Invite::parse(&key)

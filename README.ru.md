@@ -21,7 +21,7 @@
     <img src="https://img.shields.io/badge/%D0%A1%D0%BA%D0%B0%D1%87%D0%B0%D1%82%D1%8C-noCensorSpeak.exe-db2777?style=for-the-badge&logo=windows&logoColor=ffffff&labelColor=281748" alt="Download noCensorSpeak.exe" />
   </a>
   <img src="https://img.shields.io/badge/Windows-x64%20%C2%B7%20Single%20EXE-0284c7?style=for-the-badge&labelColor=281748" alt="Windows x64 · Single EXE" />
-  <img src="https://img.shields.io/badge/Version-0.3.1-7c3aed?style=for-the-badge&labelColor=281748" alt="Version 0.3.1" />
+  <img src="https://img.shields.io/badge/Version-0.3.2-7c3aed?style=for-the-badge&labelColor=281748" alt="Version 0.3.2" />
   <img src="https://img.shields.io/badge/Room-Up%20to%208%20People-db2777?style=for-the-badge&labelColor=281748" alt="Room Up to 8 People" />
   <img src="https://img.shields.io/badge/Stack-Rust%20%C2%B7%20QUIC%20%C2%B7%20Opus-9333ea?style=for-the-badge&logo=rust&logoColor=ffffff&labelColor=281748" alt="Stack Rust · QUIC · Opus" />
   <img src="https://img.shields.io/badge/License-Source--Available-10b981?style=for-the-badge&labelColor=281748" alt="License Source-Available" />
@@ -43,9 +43,11 @@
   <img src="./docs/images/social-preview.png" alt="noCensorSpeak for Windows with a two-person voice room open." width="100%" />
 </p>
 
-noCensorSpeak 0.3.1 — голосовые комнаты для небольших компаний на Windows x64 в одном файле noCensorSpeak.exe. Аккаунт не нужен: один человек создаёт комнату и отправляет ключ, по которому до 7 гостей (всего 8 участников) подключаются напрямую по QUIC/TLS 1.3 с голосом Opus. Если хост запустил совместимый игровой сервер на своём ПК, он открывает к нему доступ тем же участникам без установки виртуального сетевого адаптера.
+noCensorSpeak 0.3.2 — голосовые комнаты для небольших компаний на Windows x64 в одном файле noCensorSpeak.exe. Аккаунт не нужен: один человек создаёт комнату и отправляет ключ, по которому до 7 гостей (всего 8 участников) подключаются напрямую по QUIC/TLS 1.3 с голосом Opus. Если хост запустил совместимый игровой сервер на своём ПК, он открывает к нему доступ тем же участникам без установки виртуального сетевого адаптера.
 
 При запуске в Windows приложение запрашивает версию последнего стабильного релиза у GitHub. GitHub видит IP подключения. Имя пользователя, ключ и сообщения в запрос не попадают. Если доступна новая версия, сверху появится кнопка **Установить обновление**. Проверку можно повторить в **Настройки → Профиль**. Загрузка идёт в фоне. После выхода из комнаты приложение сверит SHA-256 с данными релиза на GitHub, сохранит предыдущий EXE в UpdateBackup и перезапустится. С версии 0.3.0 и более ранних нужно один раз обновиться вручную.
+
+В **0.3.2** при автоматическом подключении комната открывается сразу после запуска локального голосового сервера. Пока готовится приглашение, можно писать в чат и настраивать звук. Дождитесь кнопки **«Копировать ключ»**, чтобы пригласить друзей. Если релей обязателен, комната откроется после регистрации на нём. Сетевые файлы подготавливаются один раз за запуск. Обновления сохраняют локальное оформление профиля.
 
 <table>
   <tr>
@@ -143,7 +145,7 @@ noCensorSpeak 0.3.1 — голосовые комнаты для небольш�
 
 - Поддерживаются 11 языков: English, Simplified Chinese, Hindi, Spanish, Arabic, French, Bengali, Brazilian Portuguese, Indonesian, Urdu и Russian (расположение элементов LTR).
 - При повторном запуске noCensorSpeak.exe можно открыть отдельное окно со своим именем и аудиоустройствами (временный профиль действует до выхода), закрыть предыдущее окно или отменить запуск.
-- Во вкладке Profile отображается версия (0.3.1), кнопка просмотра лицензий компонентов (Licenses) и сброс настроек по умолчанию (Restore defaults) с сохранением языка.
+- Во вкладке Profile отображается версия (0.3.2), кнопка просмотра лицензий компонентов (Licenses) и сброс настроек по умолчанию (Restore defaults) с сохранением языка.
 
 <p align="center">
   <a href="./docs/images/settings-en.png"><img src="./docs/images/settings-en.png" alt="Язык и профиль (Settings → Profile, v0.2.9)" width="400" /></a>

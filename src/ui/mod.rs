@@ -409,11 +409,11 @@ impl App {
                 Update::Room(Event::InviteChanged { invite }) => {
                     if let Some(mut old) = self.invite.replace(invite) {
                         old.zeroize();
+                        self.warning =
+                            "Сетевой маршрут изменился. Для новых подключений скопируйте ключ ещё раз."
+                                .into();
                     }
                     self.copied = None;
-                    self.warning =
-                        "Сетевой маршрут изменился. Для новых подключений скопируйте ключ ещё раз."
-                            .into();
                 }
                 Update::Room(Event::Reconnecting) => {
                     self.reconnecting = true;
@@ -544,6 +544,16 @@ impl App {
     }
 
     fn room_details(&mut self, ui: &mut Ui) {
+        if self.host && self.invite.is_none() {
+            card(ui, |ui| {
+                caption(ui, "Ключ приглашения");
+                ui.horizontal_wrapped(|ui| {
+                    ui.spinner();
+                    note(ui, "Готовим ключ приглашения…");
+                });
+            });
+            ui.add_space(2.);
+        }
         if let Some(invite) = &self.invite {
             card(ui, |ui| {
                 caption(ui, "Ключ приглашения");

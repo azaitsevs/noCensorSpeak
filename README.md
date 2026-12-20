@@ -21,7 +21,7 @@
     <img src="https://img.shields.io/badge/Download-noCensorSpeak.exe-db2777?style=for-the-badge&logo=windows&logoColor=ffffff&labelColor=281748" alt="Download noCensorSpeak.exe" />
   </a>
   <img src="https://img.shields.io/badge/Windows-x64%20%C2%B7%20Single%20EXE-0284c7?style=for-the-badge&labelColor=281748" alt="Windows x64 · Single EXE" />
-  <img src="https://img.shields.io/badge/Version-0.3.1-7c3aed?style=for-the-badge&labelColor=281748" alt="Version 0.3.1" />
+  <img src="https://img.shields.io/badge/Version-0.3.2-7c3aed?style=for-the-badge&labelColor=281748" alt="Version 0.3.2" />
   <img src="https://img.shields.io/badge/Room-Up%20to%208%20People-db2777?style=for-the-badge&labelColor=281748" alt="Room Up to 8 People" />
   <img src="https://img.shields.io/badge/Stack-Rust%20%C2%B7%20QUIC%20%C2%B7%20Opus-9333ea?style=for-the-badge&logo=rust&logoColor=ffffff&labelColor=281748" alt="Stack Rust · QUIC · Opus" />
   <img src="https://img.shields.io/badge/License-Source--Available-10b981?style=for-the-badge&labelColor=281748" alt="License Source-Available" />
@@ -43,9 +43,11 @@
   <img src="./docs/images/social-preview.png" alt="noCensorSpeak for Windows with a two-person voice room open." width="100%" />
 </p>
 
-noCensorSpeak 0.3.1 provides voice rooms for small groups on Windows x64 in a single executable (noCensorSpeak.exe). No account is required: one person creates a room and shares an invite key so up to 7 guests (8 people total) can talk over QUIC/TLS 1.3 with Opus audio. If the host runs a compatible game server on their PC, the same room can share access to it without installing a virtual network adapter.
+noCensorSpeak 0.3.2 provides voice rooms for small groups on Windows x64 in a single executable (noCensorSpeak.exe). No account is required: one person creates a room and shares an invite key so up to 7 guests (8 people total) can talk over QUIC/TLS 1.3 with Opus audio. If the host runs a compatible game server on their PC, the same room can share access to it without installing a virtual network adapter.
 
 On Windows the app checks the public GitHub Releases API at startup. GitHub receives the connection IP and a generic update request. The check sends no name, invite or chat content. If there is a newer stable version, choose **Install update** at the top or check again from **Settings → Profile**. The download runs in the background. After you leave the room the app checks its SHA-256 against GitHub’s release metadata and restarts. A local backup is kept in UpdateBackup. Version 0.3.0 and earlier require a one-time manual download.
+
+In **0.3.2**, automatic rooms open as soon as the local voice endpoint is ready. You can use chat and controls while the invite key is being prepared. Wait for **Copy key** before inviting friends. Relay-only rooms still wait for successful registration. The app prepares its network files once per process and keeps local profile artwork separate from updates.
 
 <table>
   <tr>
@@ -143,7 +145,7 @@ The first launch uses English. Open Settings → Profile → Language to switch 
 
 - 11 languages included: English, Simplified Chinese, Hindi, Spanish, Arabic, French, Bengali, Brazilian Portuguese, Indonesian, Urdu, and Russian (left-to-right layout).
 - Launching a second instance lets you open a separate window with a temporary name and audio devices (valid until quit), replace the previous window, or cancel.
-- Profile tab displays version 0.3.1, third-party Licenses viewer, and Restore defaults (preserving your selected language).
+- Profile tab displays version 0.3.2, third-party Licenses viewer, and Restore defaults (preserving your selected language).
 
 <p align="center">
   <a href="./docs/images/settings-en.png"><img src="./docs/images/settings-en.png" alt="Profile settings with English selected, a temporary profile notice, and app version 0.2.9." width="400" /></a>

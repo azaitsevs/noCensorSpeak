@@ -32,6 +32,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         persist_window: false,
         ..Default::default()
     };
+    #[cfg(windows)]
+    let warmup = overlay_runtime::warm_up();
     let result = eframe::run_native(
         edition::name(),
         options,
@@ -39,6 +41,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     #[cfg(windows)]
     network::wait_for_shutdown();
+    #[cfg(windows)]
+    if let Some(worker) = warmup {
+        // Release the last lease before restarting into an updated executable.
+        let _ = worker.join();
+    }
     #[cfg(windows)]
     if result.is_ok() {
         update::restart()?;

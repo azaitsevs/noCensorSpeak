@@ -4,7 +4,7 @@ mod archive;
 use std::ffi::{c_void, OsString};
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read};
+use std::io::{self, BufWriter, Read, Write};
 use std::mem::{size_of, MaybeUninit};
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::fs::MetadataExt;
@@ -13,6 +13,9 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::ptr::null_mut;
+use std::sync::{Arc, Mutex, Weak};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
 
 use directories::BaseDirs;
 use flate2::read::GzDecoder;
@@ -31,6 +34,19 @@ use windows_sys::Win32::System::Threading::{
 };
 
 const BUNDLE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/voice-runtime.gz"));
+
+// Local file preparation and process creation are not network round trips.
+pub(crate) const LOCAL_START_LIMIT: Duration = Duration::from_secs(45);
+static CURRENT: Mutex<Weak<Runtime>> = Mutex::new(Weak::new());
+
+// The main thread keeps a strong lease for this process only. No child, socket,
+// user state or extracted file is shared with another application instance.
+pub(crate) fn warm_up() -> Option<JoinHandle<Result<Arc<Runtime>, String>>> {
+    thread::Builder::new()
+        .name("prepare-network".into())
+        .spawn(prepare)
+        .ok()
+}
 
 pub(super) struct Runtime {
     directory: PathBuf,
@@ -69,8 +85,14 @@ impl Drop for Runtime {
     }
 }
 
-pub(super) fn prepare() -> Result<Runtime, String> {
-    (|| -> io::Result<Runtime> {
+pub(super) fn prepare() -> Result<Arc<Runtime>, String> {
+    // Called only on worker threads. Concurrent bridge requests wait for the
+    // first extraction. A failed extraction is discarded and can be retried.
+    let mut current = CURRENT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(runtime) = current.upgrade() {
+        return Ok(runtime);
+    }
+    let runtime = (|| -> io::Result<Runtime> {
         let system_root = system_directory(GetWindowsDirectoryW)?;
         let system_directory = system_directory(GetSystemDirectoryW)?;
         let directory = private_directory()?;
@@ -82,7 +104,10 @@ pub(super) fn prepare() -> Result<Runtime, String> {
         unpack(GzDecoder::new(BUNDLE), &runtime.directory)?;
         Ok(runtime)
     })()
-    .map_err(|error| format!("Не удалось подготовить встроенный сетевой модуль: {error}"))
+    .map_err(|error| format!("Не удалось подготовить встроенный сетевой модуль: {error}"))?;
+    let runtime = Arc::new(runtime);
+    *current = Arc::downgrade(&runtime);
+    Ok(runtime)
 }
 
 fn unpack(mut input: impl Read, directory: &Path) -> io::Result<()> {
@@ -113,13 +138,15 @@ fn unpack(mut input: impl Read, directory: &Path) -> io::Result<()> {
         if let Some(parent) = destination.parent() {
             fs::create_dir_all(parent)?;
         }
-        let mut file = OpenOptions::new()
+        let file = OpenOptions::new()
             .create_new(true)
             .write(true)
             .open(destination)?;
+        let mut file = BufWriter::with_capacity(size.min(256 * 1024) as usize, file);
         if io::copy(&mut (&mut input).take(size), &mut file)? != size {
             return Err(invalid_bundle());
         }
+        file.flush()?;
     }
 
     // Read to the end so the decoder verifies the gzip trailer.
@@ -133,6 +160,26 @@ fn read_array<const N: usize>(input: &mut impl Read) -> io::Result<[u8; N]> {
     let mut bytes = [0; N];
     input.read_exact(&mut bytes)?;
     Ok(bytes)
+}
+
+#[cfg(test)]
+#[test]
+fn warmup_and_simultaneous_bridges_share_one_complete_runtime() {
+    let start = std::time::Instant::now();
+    let first = warm_up().unwrap();
+    let second = warm_up().unwrap();
+    let a = first.join().unwrap().unwrap();
+    let b = second.join().unwrap().unwrap();
+    assert!(Arc::ptr_eq(&a, &b));
+    for path in ["node.exe", "voice/bridge.cjs", "relay/overlay/ipc-bridge.cjs"] {
+        assert!(a.directory.join(path).is_file());
+    }
+    let cold = start.elapsed();
+    drop(a);
+    let again = std::time::Instant::now();
+    let next = prepare().unwrap();
+    assert!(Arc::ptr_eq(&b, &next));
+    println!("Local startup {cold:?}, reuse {:?}", again.elapsed());
 }
 
 fn invalid_bundle() -> io::Error {

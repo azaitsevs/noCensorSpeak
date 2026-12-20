@@ -89,6 +89,7 @@ impl Bridge {
         let (lifetime, stop) = mpsc::channel();
         let (updates, status) = watch::channel(Status::Starting);
         let (startup, mut output) = oneshot::channel();
+        let (spawned, local_ready) = oneshot::channel();
         let (progress, mut reports) = async_mpsc::channel(2);
         let bridge = Self {
             _lifetime: lifetime,
@@ -100,7 +101,7 @@ impl Bridge {
             .spawn(move || {
                 let _supervisor = supervisor;
                 let mut startup = Some(startup);
-                let result = run(mode, bootstrap, stop, &mut startup, &updates, &progress);
+                let result = run(mode, bootstrap, stop, spawned, &mut startup, &updates, &progress);
                 let reason = match result {
                     Ok(()) => String::new(),
                     Err(reason) => reason,
@@ -112,6 +113,14 @@ impl Bridge {
             })
             .map_err(|_| START_ERROR.to_owned())?;
 
+        // A dropped sender also wakes us. In that case output carries the
+        // specific extraction or spawn error from the supervisor.
+        if tokio::time::timeout(overlay_runtime::LOCAL_START_LIMIT, local_ready)
+            .await
+            .is_err()
+        {
+            return Err(START_ERROR.into());
+        }
         let time = match mode {
             Mode::Guest(..) => JOIN_TIMEOUT,
             _ => START_TIMEOUT,
@@ -261,6 +270,7 @@ fn run(
     mode: Mode,
     bootstrap: Option<u16>,
     stop: Receiver<()>,
+    spawned: oneshot::Sender<()>,
     startup: &mut StartupSender,
     status: &watch::Sender<Status>,
     progress: &async_mpsc::Sender<GuestProgress>,
@@ -283,6 +293,9 @@ fn run(
         .map(Process)
         .map_err(|error| format!("{START_ERROR} ({error})"))?;
     let stdout = child.0.stdout.take().ok_or(START_ERROR)?;
+    if spawned.send(()).is_err() {
+        return Ok(());
+    }
     monitor(mode, &mut child.0, stdout, stop, startup, status, progress)
 }
 
