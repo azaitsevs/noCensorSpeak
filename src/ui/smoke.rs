@@ -89,6 +89,7 @@ impl Window {
                 own: 0,
                 rtt: None,
                 host: false,
+                confirm_close: Default::default(),
                 muted: false,
                 deaf: false,
                 checking: false,
@@ -400,9 +401,20 @@ fn chat_controls_fit_in_each_language_and_do_not_translate_messages() {
             window.scale = scale;
             window.run(Vec::new());
             window.render(Vec::new(), true);
-            for label in ["К комнате", "Отправить", "Сообщение"] {
+            // The pinned toolbar and composer share the same narrow viewport.
+            // A translated toolbar overflowing horizontally must not expand the chat body.
+            for label in [
+                "К комнате",
+                "Выкл. микрофон",
+                "Выкл. звук",
+                "Отправить",
+                "Сообщение",
+            ] {
                 let translated = crate::i18n::tr(label);
-                assert!(window.fully_visible_label(translated).is_some(), "{language:?} {width} {translated}");
+                assert!(
+                    window.fully_visible_label(translated).is_some(),
+                    "{language:?} {width} {translated}"
+                );
             }
             assert!(window.fully_visible_label(literal).is_some());
         }
@@ -762,7 +774,11 @@ fn enters_a_name_hosts_joins_and_leaves_a_room() {
     host.wait_for(|window| window.label("Привет из комнаты!").is_some());
     host.enter("Сообщение", "Вижу!");
     host.run(vec![Input::Key {
-        key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE,
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
     }]);
     guest.wait_for(|window| window.label("Вижу!").is_some());
     guest.click("К комнате");
@@ -825,6 +841,15 @@ fn enters_a_name_hosts_joins_and_leaves_a_room() {
         buffer.draft = "unsent draft".to_owned();
     }
     host.show_label("Закрыть комнату", -280.0);
+    host.click("Закрыть комнату");
+    host.wait_for(|w| w.fully_visible_label("Отменить").is_some());
+    host.click("Отменить");
+    host.run(Vec::new());
+    assert!(host.app.page == Page::Room);
+    assert_eq!(host_chat.lock().unwrap().lines.len(), 2);
+    host.show_label("Закрыть комнату", -500.0);
+    host.click("Закрыть комнату");
+    host.wait_for(|w| w.fully_visible_label("Отменить").is_some());
     host.click("Закрыть комнату");
     let until = Instant::now() + Duration::from_secs(5);
     while !guest_chat.lock().unwrap().closed && Instant::now() < until {
@@ -966,6 +991,14 @@ fn settings_keep_audio_network_and_profile_changes_in_the_isolated_window() {
     window.run(Vec::new());
     window.show_label("Вернуть настройки по умолчанию", -240.0);
     window.click("Вернуть настройки по умолчанию");
+    window.wait_for(|w| w.fully_visible_label("Сбросить").is_some());
+    assert_eq!(window.app.cfg.username, "Временный");
+    window.click("Отмена");
+    window.run(Vec::new());
+    assert_eq!(window.app.cfg.username, "Временный");
+    window.click("Вернуть настройки по умолчанию");
+    window.wait_for(|w| w.fully_visible_label("Сбросить").is_some());
+    window.click("Сбросить");
     window.run(Vec::new());
     assert!(window.app.cfg.username.is_empty());
     assert_eq!(window.app.cfg.language, Language::Russian);
@@ -1034,4 +1067,268 @@ fn automatic_setup_reports_devices_and_keeps_the_profile_editable() {
         .is_some());
     assert_eq!(window.app.cfg.audio, expected_audio);
     assert_eq!(window.app.cfg.username, "Пробный профиль");
+}
+
+// These workflows exercise the shipping App::update with an isolated secondary
+// profile. No room is opened and nothing is sent to a peer or a real device.
+fn offline_window(registry: &Registry) -> Window {
+    let mut window = Window::new(registry.launch());
+    window.click("Открыть отдельное окно");
+    window.run(Vec::new());
+    window
+}
+
+fn offline_room(window: &mut Window, count: u64) {
+    window.app.own = 1;
+    window.app.host = true;
+    window.app.page = Page::Room;
+    window.app.chat.available = true;
+    window.app.apply_updates(
+        &window.ctx,
+        [Update::Room(Event::Members(
+            (1..=count)
+                .map(|id| Member {
+                    id,
+                    name: format!("Игрок {id:02}"),
+                    muted: false,
+                    deaf: false,
+                })
+                .collect(),
+        ))],
+    );
+    window.run(Vec::new());
+}
+
+fn press(window: &mut Window, key: egui::Key) {
+    for pressed in [true, false] {
+        window.run(vec![Input::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
+    }
+}
+
+fn settle(window: &mut Window) {
+    for _ in 0..50 {
+        window.run(Vec::new());
+    }
+}
+
+#[test]
+fn home_enter_moves_to_masked_invitation_and_blank_join_is_inert() {
+    let registry = Registry::new();
+    let _primary = registry.launch();
+    let mut w = offline_window(&registry);
+    w.click("Создать комнату");
+    assert_eq!(w.app.warning, NAME_WARNING);
+    w.enter("Имя в комнате", "Тестовый");
+    assert!(w.app.warning.is_empty());
+    press(&mut w, egui::Key::Enter);
+    assert!(w.ctx.memory(|m| m.has_focus(egui::Id::new("home-invite"))));
+    assert!(w.app.session.is_none() && w.app.page == Page::Home);
+    w.run(vec![Input::Paste("   ".into())]);
+    press(&mut w, egui::Key::Enter);
+    w.click("Подключиться");
+    assert!(w.app.warning.is_empty() && w.app.session.is_none() && w.app.page == Page::Home);
+}
+
+#[test]
+fn room_audio_and_chat_stay_pinned_while_long_content_scrolls() {
+    let registry = Registry::new();
+    let _primary = registry.launch();
+    for size in [egui::vec2(352., 416.), egui::vec2(440., 552.)] {
+        let mut w = offline_window(&registry);
+        w.size = size;
+        w.scale = 1.5;
+        offline_room(&mut w, 8);
+        w.app.invite = Some("TestInvite-".repeat(26));
+        w.app.show_invite = true;
+        w.run(vec![]);
+        let labels = ["Выкл. микрофон", "Выкл. звук", "Чат"];
+        let anchors = labels.map(|s| w.fully_visible_label(s).unwrap().center());
+        w.scroll(-1200.);
+        settle(&mut w);
+        assert!(w.fully_visible_label("Закрыть комнату").is_some());
+        for (label, position) in labels.into_iter().zip(anchors) {
+            assert!(
+                w.fully_visible_label(label)
+                    .unwrap()
+                    .center()
+                    .distance(position)
+                    < 1.
+            );
+        }
+        w.click("Выкл. микрофон");
+        assert!(w.app.muted);
+        w.click("Выкл. звук");
+        assert!(w.app.deaf);
+        w.click("Чат");
+        w.run(vec![]);
+        assert!(w.app.chat.open);
+        w.click("К комнате");
+        w.run(vec![]);
+        assert!(!w.app.chat.open);
+    }
+}
+
+#[test]
+fn close_with_guest_requires_confirmation_but_solo_close_and_guest_leave_do_not() {
+    let registry = Registry::new();
+    let _primary = registry.launch();
+    let mut w = offline_window(&registry);
+    w.size = egui::vec2(352., 416.);
+    offline_room(&mut w, 2);
+    w.app.chat.receive(
+        crate::network::ChatLine {
+            id: 2,
+            name: "Гость".into(),
+            text: "Тест".into(),
+        },
+        1,
+    );
+    let transcript = w.app.chat.buffer.clone();
+    w.show_label("Закрыть комнату", -1500.);
+    settle(&mut w);
+    w.click("Закрыть комнату");
+    settle(&mut w);
+    assert!(w.fully_visible_label("Отменить").is_some());
+    assert!(w.fully_visible_label("Закрыть комнату для всех?").is_some());
+    assert!(w.fully_visible_label("История чата очистится.").is_some());
+    press(&mut w, egui::Key::Escape);
+    settle(&mut w);
+    assert!(w.label("Отменить").is_none() && w.app.page == Page::Room);
+    assert_eq!(transcript.lock().unwrap().lines.len(), 1);
+    w.show_label("Закрыть комнату", -1500.);
+    settle(&mut w);
+    w.click("Закрыть комнату");
+    settle(&mut w);
+    w.click("Закрыть комнату");
+    assert!(w.app.page == Page::Home);
+    for (count, host, label) in [(1, true, "Закрыть комнату"), (2, false, "Выйти из комнаты")]
+    {
+        let mut w = offline_window(&registry);
+        offline_room(&mut w, count);
+        w.app.host = host;
+        w.run(vec![]);
+        w.show_label(label, -1500.);
+        settle(&mut w);
+        w.click(label);
+        w.run(vec![]);
+        assert!(w.app.page == Page::Home);
+    }
+}
+
+#[test]
+fn offline_chat_preserves_over_limit_unicode_draft_and_jumps_to_new_message() {
+    let registry = Registry::new();
+    let _primary = registry.launch();
+    let mut w = offline_window(&registry);
+    offline_room(&mut w, 2);
+    w.click("Чат");
+    settle(&mut w);
+    assert!(w.label("Сообщений пока нет.").is_some());
+    let over_limit = "я".repeat(257);
+    w.enter("Сообщение", &over_limit);
+    w.run(vec![]);
+    assert!(w.label("257 / 256").is_some());
+    w.click("Отправить");
+    assert_eq!(w.app.chat.buffer.lock().unwrap().draft, over_limit);
+    w.app.chat.buffer.lock().unwrap().draft.clear();
+    for id in 0..30 {
+        w.app.chat.receive(
+            crate::network::ChatLine {
+                id: 2,
+                name: "Друг".into(),
+                text: format!("Строка {id:02}"),
+            },
+            1,
+        );
+    }
+    settle(&mut w);
+    let bottom = w.label("Строка 29").expect("latest initially visible");
+    w.run(vec![
+        Input::PointerMoved(bottom),
+        Input::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: egui::vec2(0., 900.),
+            modifiers: Modifiers::NONE,
+        },
+    ]);
+    settle(&mut w);
+    assert!(w.label("Строка 29").is_none());
+    w.app.chat.receive(
+        crate::network::ChatLine {
+            id: 2,
+            name: "Друг".into(),
+            text: "Последнее".into(),
+        },
+        1,
+    );
+    settle(&mut w);
+    assert_eq!(w.app.chat.buffer.lock().unwrap().unread, 1);
+    w.click("К последним сообщениям · 1");
+    settle(&mut w);
+    assert!(w.label("Последнее").is_some());
+    assert_eq!(w.app.chat.buffer.lock().unwrap().unread, 0);
+}
+
+#[test]
+fn compact_game_address_copies_exact_synthetic_endpoint() {
+    let registry = Registry::new();
+    let _primary = registry.launch();
+    let mut w = offline_window(&registry);
+    w.size = egui::vec2(352., 416.);
+    w.scale = 1.5;
+    offline_room(&mut w, 2);
+    w.app.host = false;
+    let addr = "127.0.0.1:41234";
+    w.app
+        .game
+        .update(crate::network::GameStatus::Available(addr.parse().unwrap()));
+    w.run(vec![]);
+    w.show_label("Копировать адрес", -1200.);
+    settle(&mut w);
+    assert!(w.fully_visible_label(addr).is_some());
+    w.click("Копировать адрес");
+    assert!(w
+        .output
+        .platform_output
+        .commands
+        .iter()
+        .any(|c| matches!(c,egui::OutputCommand::CopyText(s) if s == addr)));
+    w.run(vec![]);
+    assert!(w.fully_visible_label("Адрес скопирован").is_some());
+}
+
+#[test]
+fn monitor_remains_stoppable_on_profile_and_invalid_address_shows_on_blur() {
+    let registry = Registry::new();
+    let _primary = registry.launch();
+    let mut w = offline_window(&registry);
+    w.click("Настройки");
+    w.run(vec![]);
+    w.app.checking = true;
+    w.app.level = 0.42;
+    w.show_label("Сеть", 1500.);
+    w.click("Сеть");
+    w.run(vec![]);
+    w.show_label("Завершить проверку", -700.);
+    assert!(w.app.checking);
+    w.show_label("Профиль", 1500.);
+    w.click("Профиль");
+    w.run(vec![]);
+    w.show_label("Завершить проверку", -700.);
+    w.click("Завершить проверку");
+    assert!(!w.app.checking);
+    w.show_label("Сеть", 1500.);
+    w.click("Сеть");
+    w.run(vec![]);
+    w.enter("Автоматически · или укажите IP и порт", "wrong address");
+    w.click("Локальный UDP-порт");
+    w.run(vec![]);
+    w.show_label("Проверьте внешний адрес и порт в настройках сети", -400.);
+    assert!(w.app.session.is_none());
 }

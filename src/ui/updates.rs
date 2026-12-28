@@ -3,6 +3,9 @@ use crate::update::{self, Offer};
 use eframe::egui;
 use std::sync::mpsc::{self, Receiver};
 
+const FAILED: &str = "Не удалось обновить приложение. Повторите позже.";
+const RESTART_NOTE: &str = "После установки приложение перезапустится. Во время звонка установка подождёт до выхода из комнаты.";
+
 #[derive(Default)]
 pub(super) struct Updates {
     task: Option<Receiver<Reply>>,
@@ -59,14 +62,33 @@ impl Updates {
     }
     pub(super) fn profile(&mut self, ui: &mut egui::Ui) {
         if self.offer.is_none() {
-            if self.task.is_none()
-                && theme::control(ui, "Проверить обновления", ButtonKind::Quiet).clicked()
-            {
-                self.check(ui.ctx());
-            }
-            if !self.status.is_empty() {
-                theme::note(ui, self.status);
-            }
+            let checking = self.task.is_some();
+            ui.horizontal_wrapped(|ui| {
+                // Keep this control in place during the check. It cannot queue a
+                // second check, and the settings below no longer jump up and down.
+                let request = ui
+                    .add_enabled_ui(!checking, |ui| {
+                        theme::control(ui, "Проверить обновления", ButtonKind::Quiet)
+                    })
+                    .inner;
+                if request.clicked() {
+                    self.check(ui.ctx());
+                }
+                if checking {
+                    ui.spinner();
+                }
+            });
+            self.show_status(ui);
+        } else if self.ready.is_none() && self.progress.is_none() {
+            theme::note(ui, RESTART_NOTE);
+        }
+    }
+
+    fn show_status(&self, ui: &mut egui::Ui) {
+        if self.status == FAILED {
+            ui.add(egui::Label::new(theme::text(self.status, 13., false, theme::WARNING)).wrap());
+        } else if !self.status.is_empty() {
+            theme::note(ui, self.status);
         }
     }
     fn poll(&mut self) {
@@ -91,7 +113,7 @@ impl Updates {
                     };
                     self.offer = found;
                 }
-                Reply::Failed => self.status = "Не удалось обновить приложение. Повторите позже.",
+                Reply::Failed => self.status = FAILED,
                 Reply::Ready(data) => self.ready = Some(data),
                 Reply::Progress(_) => unreachable!(),
             }
@@ -102,10 +124,17 @@ impl Updates {
             return;
         };
         if let Some(pct) = self.progress {
-            ui.add(
-                egui::ProgressBar::new(f32::from(pct) / 100.)
-                    .text(format!("{} · {pct}%", offer.tag)),
+            // A whole translated sentence does not fit inside a narrow progress
+            // bar. Wrap the description normally and keep the percentage legible.
+            theme::note(
+                ui,
+                &format!(
+                    "{} · {}",
+                    crate::i18n::tr("Скачивание обновления…"),
+                    offer.tag
+                ),
             );
+            ui.add(egui::ProgressBar::new(f32::from(pct) / 100.).text(format!("{pct}%")));
         } else if self.ready.is_some() {
             theme::note(ui, "Обновление готово. Перезапуск после выхода из комнаты.");
         } else {
@@ -114,20 +143,21 @@ impl Updates {
                 crate::i18n::tr("Установить обновление"),
                 offer.tag
             );
-            if theme::button(
+            let install = theme::button(
                 ui,
                 &text,
                 egui::vec2(ui.available_width(), 32.),
                 ButtonKind::Primary,
                 true,
             )
-            .clicked()
-            {
+            .on_hover_text(crate::i18n::tr(RESTART_NOTE));
+            if install.has_focus() {
+                theme::note(ui, RESTART_NOTE);
+            }
+            if install.clicked() {
                 self.fetch(ui.ctx());
             }
-            if !self.status.is_empty() {
-                theme::note(ui, self.status);
-            }
+            self.show_status(ui);
         }
     }
 }
@@ -158,7 +188,7 @@ impl App {
             return;
         };
         if update::install(offer, &data).is_err() {
-            self.updates.status = "Не удалось обновить приложение. Повторите позже.";
+            self.updates.status = FAILED;
             return;
         }
         if let Some(tray) = &self.tray {

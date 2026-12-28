@@ -38,6 +38,13 @@ enum Page {
     Connecting,
     Room,
 }
+#[derive(Default, PartialEq, Eq)]
+enum ClosePrompt {
+    #[default]
+    Hidden,
+    Opening,
+    Visible,
+}
 type Replacement = Receiver<(Instance, Result<(), String>)>;
 
 pub struct App {
@@ -72,6 +79,7 @@ pub struct App {
     own: u64,
     rtt: Option<u32>,
     host: bool,
+    confirm_close: ClosePrompt,
     muted: bool,
     deaf: bool,
     checking: bool,
@@ -179,6 +187,7 @@ impl App {
             own: 0,
             rtt: None,
             host: false,
+            confirm_close: ClosePrompt::Hidden,
             muted: false,
             deaf: false,
             checking: false,
@@ -231,6 +240,7 @@ impl App {
         self.settings = false;
         self.licenses = None;
         self.checking = false;
+        self.confirm_close = ClosePrompt::Hidden;
         self.level = 0.;
         self.members.clear();
         self.chat = Default::default();
@@ -464,50 +474,144 @@ impl App {
             )
             .show(ctx, |ui| {
                 home::column(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.add(
-                            egui::Image::new((self.logo.id(), egui::vec2(34., 34.)))
-                                .corner_radius(8),
-                        );
-                        ui.label(theme::text("noCensorSpeak", 20., true, theme::TEXT));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            let can_open = self.replacing.is_none()
-                                && !self.fatal
-                                && self.instance.as_ref().is_some_and(|i| !i.has_previous())
-                                && self.page != Page::Connecting;
-                            if self.settings || can_open {
-                                let label = if self.settings {
-                                    "Готово"
-                                } else {
-                                    "Настройки"
-                                };
-                                if theme::button(
-                                    ui,
-                                    label,
-                                    egui::vec2(96., 32.),
-                                    ButtonKind::Quiet,
-                                    true,
-                                )
-                                .clicked()
-                                {
-                                    if self.settings {
-                                        self.close_settings()
-                                    } else {
-                                        self.settings = true;
-                                        self.refresh_devices(ui.ctx())
+                    let can_open = self.replacing.is_none()
+                        && !self.fatal
+                        && self.instance.as_ref().is_some_and(|i| !i.has_previous())
+                        && self.page != Page::Connecting;
+                    if can_open && self.page == Page::Room && !self.settings {
+                        self.room_appbar(ui);
+                    } else {
+                        ui.horizontal(|ui| {
+                            self.appbar_brand(ui, true);
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    if self.settings || can_open {
+                                        self.header_settings_button(ui, 96.);
                                     }
-                                }
-                            }
+                                },
+                            );
                         });
-                    });
+                    }
                     #[cfg(windows)]
                     self.updates.banner(ui);
                 })
             });
     }
 
+    fn appbar_brand(&self, ui: &mut Ui, show_name: bool) {
+        ui.add(egui::Image::new((self.logo.id(), egui::vec2(34., 34.))).corner_radius(8))
+            .on_hover_text("noCensorSpeak");
+        if show_name {
+            ui.label(theme::text("noCensorSpeak", 20., true, theme::TEXT));
+        }
+    }
+
+    fn header_settings_button(&mut self, ui: &mut Ui, width: f32) {
+        let label = if self.settings {
+            "Готово"
+        } else {
+            "Настройки"
+        };
+        let button = theme::button(ui, label, egui::vec2(width, 32.), ButtonKind::Quiet, true);
+        // The layout can change between the room and settings screens. Keep
+        // the ability to activate the same action again from the keyboard.
+        let focus = egui::Id::new("header-settings-focus");
+        if ui
+            .ctx()
+            .data_mut(|data| data.remove_temp::<bool>(focus))
+            .unwrap_or(false)
+        {
+            button.request_focus();
+        }
+        if button.clicked() {
+            if self.settings {
+                self.close_settings();
+            } else {
+                self.confirm_close = ClosePrompt::Hidden;
+                self.settings = true;
+                self.refresh_devices(ui.ctx());
+            }
+            ui.ctx().data_mut(|data| data.insert_temp(focus, true));
+        }
+    }
+
+    fn room_appbar(&mut self, ui: &mut Ui) {
+        let width = ui.available_width();
+        let gap = ui.spacing().item_spacing.x;
+        let label = self.chat.navigation_label();
+        // Reserve both navigation destinations (and the current unread count),
+        // so moving between room/chat does not unexpectedly hide/show the brand.
+        let measure = |s: &str| theme::label_width(ui, s) + 4.;
+        let nav_width = measure(&label)
+            .max(measure("К комнате"))
+            .max(measure("Чат"));
+        let settings_width = measure("Настройки").max(96.);
+        let group_width = nav_width + gap + settings_width;
+        let brand_width = ui
+            .painter()
+            .layout_no_wrap("noCensorSpeak".into(), theme::font(20., true), theme::TEXT)
+            .size()
+            .x
+            .ceil();
+        let show_name = 34. + gap + brand_width + gap + group_width <= width;
+        let single_row = 34. + gap + group_width <= width;
+
+        let actions = |app: &mut Self, ui: &mut Ui| {
+            // Fixed group alignment; tab order is room/chat followed by Settings.
+            let available = ui.available_width();
+            // In an unusually narrow translation, allow both controls to wrap;
+            // keep their full accessible text rather than clipping or shortening it.
+            let usable = (available - gap).max(0.);
+            let nav_size =
+                nav_width.min((usable - settings_width.min(usable / 2.)).max(usable / 2.));
+            let settings_size = settings_width.min((usable - nav_size).max(0.));
+            let actual = nav_size + gap + settings_size;
+            ui.add_space((available - actual).max(0.));
+            let room_chat = ui
+                .push_id("room-chat-appbar", |ui| {
+                    theme::button(
+                        ui,
+                        &label,
+                        egui::vec2(nav_size, 32.),
+                        app.chat.navigation_kind(),
+                        true,
+                    )
+                })
+                .inner;
+            if room_chat.clicked() {
+                app.chat.navigate();
+                app.confirm_close = ClosePrompt::Hidden;
+            }
+            ui.push_id("settings-appbar", |ui| {
+                app.header_settings_button(ui, settings_size)
+            });
+        };
+        if single_row {
+            ui.horizontal(|ui| {
+                self.appbar_brand(ui, show_name);
+                actions(self, ui);
+            });
+        } else {
+            // Extremely long translations cannot displace the active call toolbar.
+            // Keep the two actions together on a compact second appbar row.
+            ui.horizontal(|ui| self.appbar_brand(ui, true));
+            ui.horizontal(|ui| actions(self, ui));
+        }
+    }
+
+    fn room_toolbar(&mut self, ui: &mut Ui) {
+        let heading = if self.chat.open {
+            "Чат комнаты"
+        } else {
+            "Голосовая комната"
+        };
+        ui.add(egui::Label::new(theme::text(heading, 26., true, theme::TEXT)).wrap());
+        self.room_audio_controls(ui);
+        ui.separator();
+    }
+
     fn room(&mut self, ui: &mut Ui) {
-        self.chat.navigation(ui);
         ui.horizontal(|ui| {
             dot(
                 ui,
@@ -540,7 +644,7 @@ impl App {
         } else {
             self.room_details(ui);
         }
-        self.room_controls(ui);
+        self.room_actions(ui);
     }
 
     fn room_details(&mut self, ui: &mut Ui) {
@@ -683,8 +787,18 @@ impl App {
         ui.add_space(2.);
     }
 
-    fn room_controls(&mut self, ui: &mut Ui) {
-        ui.horizontal_wrapped(|ui| {
+    fn room_audio_controls(&mut self, ui: &mut Ui) {
+        // The themed toggle creates its own child Ui. The outer horizontal_wrap
+        // cannot reliably wrap that child before it widens the pinned toolbar.
+        // Measure both labels in each toggle state so toggling never changes
+        // whether this compact toolbar occupies one or two rows.
+        let mic_width = theme::label_width(ui, "Включить микрофон")
+            .max(theme::label_width(ui, "Выкл. микрофон"));
+        let audio_width =
+            theme::label_width(ui, "Включить звук").max(theme::label_width(ui, "Выкл. звук"));
+        let fits_row =
+            mic_width + audio_width + ui.spacing().item_spacing.x <= ui.available_width();
+        let controls = |ui: &mut Ui| {
             if theme::toggle(
                 ui,
                 if self.muted {
@@ -719,7 +833,12 @@ impl App {
                     deaf: self.deaf,
                 });
             }
-        });
+        };
+        if fits_row {
+            ui.horizontal(controls);
+        } else {
+            ui.vertical(controls);
+        }
         if matches!(self.cfg.audio.mode, audio::VoiceMode::PushToTalk) {
             note(
                 ui,
@@ -730,26 +849,108 @@ impl App {
                 ),
             );
         }
+    }
+
+    fn room_actions(&mut self, ui: &mut Ui) {
         if !self.chat.open {
             if let Some(command) = self.game.show(ui, self.host) {
                 self.send(command);
             }
         }
         ui.add_space(2.);
-        if action(
-            ui,
-            if self.host {
+        if self.confirm_close == ClosePrompt::Hidden {
+            let label = if self.host {
                 "Закрыть комнату"
             } else {
                 "Выйти из комнаты"
-            },
-            false,
-        )
-        .clicked()
-        {
-            self.leave();
-            self.warning.clear();
+            };
+            if action(ui, label, false).clicked() {
+                if self.host && self.members.iter().any(|member| member.id != self.own) {
+                    self.confirm_close = ClosePrompt::Opening;
+                    ui.ctx().request_repaint();
+                } else {
+                    self.leave();
+                    self.warning.clear();
+                }
+            }
+            return;
         }
+        if ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.confirm_close = ClosePrompt::Hidden;
+            return;
+        }
+        let opening = self.confirm_close == ClosePrompt::Opening;
+        self.confirm_close = ClosePrompt::Visible;
+        ui.push_id("confirm-host-close", |ui| {
+            let width = ui
+                .available_width()
+                .min((ui.clip_rect().right() - ui.cursor().left()).max(0.));
+            let frame = egui::Frame::new()
+                .fill(theme::SURFACE)
+                .stroke(egui::Stroke::new(1., theme::EDGE))
+                .corner_radius(theme::RADIUS)
+                .inner_margin(14)
+                .show(ui, |ui| {
+                    ui.set_width((width - 30.).max(0.));
+                    ui.add(
+                        egui::Label::new(theme::text(
+                            "Закрыть комнату для всех?",
+                            17.,
+                            true,
+                            theme::TEXT,
+                        ))
+                        .wrap(),
+                    );
+                    ui.add(
+                        egui::Label::new(theme::text(
+                            "История чата очистится.",
+                            14.,
+                            false,
+                            theme::SECONDARY,
+                        ))
+                        .wrap(),
+                    );
+                    ui.add_space(8.);
+                    let cancel_width = theme::label_width(ui, "Отменить");
+                    let close_width = theme::label_width(ui, "Закрыть комнату");
+                    let width = ui.available_width();
+                    let row = cancel_width + close_width + ui.spacing().item_spacing.x <= width;
+                    let controls = |ui: &mut Ui| {
+                        let cancel = theme::button(
+                            ui,
+                            "Отменить",
+                            egui::vec2(if row { cancel_width } else { width }, theme::CONTROL),
+                            ButtonKind::Primary,
+                            true,
+                        );
+                        let close = theme::button(
+                            ui,
+                            "Закрыть комнату",
+                            egui::vec2(if row { close_width } else { width }, theme::CONTROL),
+                            ButtonKind::Quiet,
+                            true,
+                        );
+                        if opening {
+                            // Keyboard activation defaults to the reversible action; don't steal Tab later.
+                            cancel.request_focus();
+                        }
+                        if cancel.clicked() {
+                            self.confirm_close = ClosePrompt::Hidden;
+                        } else if close.clicked() {
+                            self.leave();
+                            self.warning.clear();
+                        }
+                    };
+                    if row {
+                        ui.horizontal(controls);
+                    } else {
+                        ui.vertical(controls);
+                    }
+                });
+            if opening {
+                ui.scroll_to_rect(frame.response.rect, Some(egui::Align::Center));
+            }
+        });
     }
 
     fn duplicate(&mut self, ui: &mut Ui) {
@@ -855,6 +1056,16 @@ impl App {
                 return;
             }
             ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
+        } else if self.page == Page::Room
+            && !self.fatal
+            && self.replacing.is_none()
+            && self
+                .instance
+                .as_ref()
+                .is_some_and(|instance| !instance.has_previous())
+        {
+            // Reserve real layout space; the call controls never overlay the scrolling body.
+            self.room_toolbar(ui);
         }
         egui::ScrollArea::vertical()
             .id_salt((&self.page, self.settings, self.settings_tab, self.chat.open))

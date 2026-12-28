@@ -4,6 +4,9 @@ pub(super) const CANVAS: Color32 = Color32::from_rgb(19, 23, 30);
 pub(super) const SURFACE: Color32 = Color32::from_rgb(29, 35, 44);
 pub(super) const INSET: Color32 = Color32::from_rgb(15, 19, 25);
 pub(super) const EDGE: Color32 = Color32::from_rgb(54, 63, 76);
+// Editable fields need a distinguishable boundary on the dark surface.
+const EDIT_EDGE: Color32 = Color32::from_rgb(100, 116, 138);
+const EDIT_HOVER_EDGE: Color32 = Color32::from_rgb(139, 154, 175);
 pub(super) const TEXT: Color32 = Color32::from_rgb(239, 243, 249);
 pub(super) const SECONDARY: Color32 = Color32::from_rgb(172, 184, 202);
 pub(super) const ACCENT: Color32 = Color32::from_rgb(48, 99, 217);
@@ -233,7 +236,7 @@ pub(super) fn button(
     .inner
 }
 
-fn label_width(ui: &Ui, label: &str) -> f32 {
+pub(super) fn label_width(ui: &Ui, label: &str) -> f32 {
     let galley = ui
         .painter()
         .layout_no_wrap(crate::i18n::tr(label).into(), font(14., true), TEXT);
@@ -305,5 +308,18 @@ pub(super) fn input(
     if let Some(id) = id {
         edit = edit.id(id);
     }
-    ui.add(edit)
+    if !ui.is_enabled() {
+        return ui.add(edit);
+    }
+    // Apply this only to the actual editor, not cards, controls or sliders.
+    // Keep the existing selection stroke (the stronger keyboard focus ring).
+    let widgets = &mut ui.visuals_mut().widgets;
+    let (idle, hover) = (widgets.inactive.bg_stroke, widgets.hovered.bg_stroke);
+    widgets.inactive.bg_stroke.color = EDIT_EDGE;
+    widgets.hovered.bg_stroke.color = EDIT_HOVER_EDGE;
+    let response = ui.add(edit);
+    let widgets = &mut ui.visuals_mut().widgets;
+    widgets.inactive.bg_stroke = idle;
+    widgets.hovered.bg_stroke = hover;
+    response
 }

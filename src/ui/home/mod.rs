@@ -4,6 +4,7 @@ mod caption;
 pub(super) use caption::install as install_window_caption;
 
 use super::{theme, App, NAME_WARNING};
+use crate::network::valid_name;
 use eframe::egui::{self, pos2, vec2, Align, Frame, Layout, Sense, Stroke, Ui};
 use std::time::Instant;
 use theme::{
@@ -61,7 +62,7 @@ impl App {
         });
         ui.add_space(7.);
         ui.label(text("Ваше имя", 14., true, TEXT));
-        if input(
+        let name_edit = input(
             ui,
             &mut self.cfg.username,
             "Имя в комнате",
@@ -69,10 +70,19 @@ impl App {
             32,
             ui.available_width(),
             Some(egui::Id::new("home-name")),
-        )
-        .changed()
-        {
+        );
+        if name_edit.changed() {
             self.dirty = Some(Instant::now());
+            // Dismiss only this field's validation; unrelated diagnostics stay visible.
+            if self.warning == NAME_WARNING && valid_name(self.cfg.username.trim()) {
+                self.warning.clear();
+            }
+        }
+        let name_enter = name_edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let advance_to_invite = name_enter && valid_name(self.cfg.username.trim());
+        if name_enter && !advance_to_invite {
+            self.warning = NAME_WARNING.into();
+            name_edit.request_focus();
         }
         if self.warning == NAME_WARNING {
             self.home_warning(ui);
@@ -83,7 +93,11 @@ impl App {
             ui,
             "Создать комнату",
             vec2(ui.available_width(), CONTROL),
-            ButtonKind::Primary,
+            if self.key.trim().is_empty() {
+                ButtonKind::Primary
+            } else {
+                ButtonKind::Quiet
+            },
             ready,
         )
         .clicked()
@@ -99,10 +113,12 @@ impl App {
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(text("Ключ приглашения", 15., true, TEXT));
-                let row = ui.available_width() >= 344.;
+                // Keep the masked field useful. Stack rather than clipping a long translation.
+                let join_width = theme::label_width(ui, "Подключиться").max(124.);
+                let row = ui.available_width() >= 212. + join_width + ui.spacing().item_spacing.x;
                 let mut join = |ui: &mut Ui| {
                     let width = ui.available_width();
-                    let action_width = if row { 124. } else { width };
+                    let action_width = if row { join_width } else { width };
                     let field_width = if row {
                         width - action_width - ui.spacing().item_spacing.x
                     } else {
@@ -117,16 +133,31 @@ impl App {
                         field_width,
                         Some(egui::Id::new("home-invite")),
                     );
-                    let enter = edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                    if advance_to_invite {
+                        // Move focus after laying out the field so the very same Enter cannot submit it.
+                        edit.request_focus();
+                    }
+                    if edit.changed() && self.warning == "Неверный формат ключа" {
+                        self.warning.clear();
+                    }
+                    let has_invite = !self.key.trim().is_empty();
+                    let can_join = ready && has_invite;
+                    let enter = !name_enter
+                        && edit.lost_focus()
+                        && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     let click = button(
                         ui,
                         "Подключиться",
                         vec2(action_width, CONTROL),
-                        ButtonKind::Secondary,
-                        ready,
+                        if has_invite {
+                            ButtonKind::Primary
+                        } else {
+                            ButtonKind::Secondary
+                        },
+                        can_join,
                     )
                     .clicked();
-                    if ready && (enter || click) {
+                    if can_join && (enter || click) {
                         self.launch(ui.ctx(), false);
                     }
                 };
